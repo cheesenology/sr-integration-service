@@ -17,6 +17,7 @@ from .bif.webhook import BIFApplicationNotFoundError
 from .constants import ProviderCode
 from .deps import BIFServiceDep, BIFWebhookServiceDep, InstallmentOAServiceDep
 from .schemas import (
+    BIFLoanTermsResponse,
     BIFWebhookNotFound,
     BIFWebhookPayload,
     ExpireResponse,
@@ -66,6 +67,30 @@ async def webhook_bif(
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND, content=BIFWebhookNotFound().model_dump()
         )
+
+
+@router.get(
+    "/bif/loan-terms",
+    response_model=BIFLoanTermsResponse,
+    summary="BI Finance: сумма договора и границы займа для формы",
+    description=(
+        "До подачи заявки: CRM показывает взнос = `contract_total` − выбранный займ. "
+        "`contract_total` — сумма договора сделки (`installment__client_request_get_for_apply`, "
+        "та же формула, что в печатной форме договора); `credit_limit`, `min_credit`, "
+        "`term_months` — строка каталога BIF (`installment__provider_product_list`); "
+        "`max_credit` = min(`credit_limit`, `contract_total`). Сделки нет — 404; сумма договора "
+        "не найдена или 0 — 400; провайдер BIF выключен или не настроен — 503. Вызывает CRM."
+    ),
+)
+async def get_bif_loan_terms(
+    _: InstallmentBasicAuthDep,
+    context: IntegrationContextDep,
+    client_request_id: Annotated[int, Query(description="ID ремонта в SR (client_request_tab)")],
+    bif_service: BIFServiceDep,
+) -> BIFLoanTermsResponse:
+    if context is not None:
+        context.require_client_request(SCOPE_INSTALLMENT, client_request_id)
+    return await bif_service.get_loan_terms(client_request_id)
 
 
 @router.post(

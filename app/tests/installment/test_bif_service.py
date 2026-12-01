@@ -8,10 +8,18 @@ from fastapi import HTTPException
 
 from src.exceptions import DuplicateKeyError
 from src.features.installment.bif.client import BIFClientError, BIFToken
-from src.features.installment.bif.service import BIFService, bif_phone
+from src.features.installment.bif.order import bif_phone
+from src.features.installment.bif.service import BIFService
 from src.features.installment.ff.service import FFService
 from src.features.installment.schemas import CreateInstallmentRefundRequest, ManualRefundRequest
-from tests.installment.bif_fakes import PROVIDER, application, bif_request, events, repository
+from tests.installment.bif_fakes import (
+    PROVIDER,
+    application,
+    bif_request,
+    deal,
+    events,
+    repository,
+)
 
 
 def _service(repo: MagicMock | None = None) -> BIFService:
@@ -181,6 +189,7 @@ async def test_unanswered_application_on_other_terms_is_409():
     repo.get_applications_by_client_request = AsyncMock(
         return_value=[application(id=21, uuid=None, status="APPLY_UNKNOWN")]
     )
+    repo.get_deal_for_apply = AsyncMock(return_value=deal(contract_total=Decimal(3000000)))
     svc = _service(repo)
 
     with pytest.raises(HTTPException) as exc:
@@ -254,14 +263,14 @@ async def test_seller_from_deal_company():
     "seller",
     [
         None,
-        {"company_id": 2, "bin": None, "name": "TOO Shipment", "iban": None},
-        {"company_id": 5, "bin": "123", "name": "TOO X", "iban": "KZ01"},
-        {"company_id": 5, "bin": "123456789012", "name": "TOO X", "iban": " "},
+        deal(company_id=2, seller_bin=None, seller_name="TOO Shipment", seller_iban=None),
+        deal(company_id=5, seller_bin="123", seller_name="TOO X"),
+        deal(company_id=5, seller_bin="123456789012", seller_name="TOO X", seller_iban=" "),
     ],
 )
 async def test_no_seller_no_application(seller):
     repo = repository()
-    repo.get_deal_seller = AsyncMock(return_value=seller)
+    repo.get_deal_for_apply = AsyncMock(return_value=seller)
     svc = _service(repo)
 
     with pytest.raises(HTTPException) as exc:

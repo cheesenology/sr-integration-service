@@ -23,6 +23,21 @@ CREATE_APPLICATION_RESPONSE = {
     "provider_code": "FF",
 }
 
+BIF_CREATE_APPLICATION_RESPONSE = {
+    "id": 15,
+    "uuid": "1042",
+    "reference_id": "SR-15",
+    "status": "IN_PROGRESS",
+    "redirect_url": None,
+    "redirect_qr": None,
+    "provider_code": "BIF",
+    "contract_total": "4361226.00",
+    "credit_amount": "1000000.00",
+    "initial_fee": "3361226.00",
+    "top_up": "3361226.00",
+    "period": 12,
+}
+
 SYNC_PRODUCTS_RESPONSE = {
     "inserted": 3,
     "closed": 0,
@@ -172,6 +187,10 @@ CREATE_APPLICATION_RESPONSES = {
                         "summary": "Отправлено в FF",
                         "value": CREATE_APPLICATION_RESPONSE,
                     },
+                    "bif": {
+                        "summary": "Отправлено в BI Finance",
+                        "value": BIF_CREATE_APPLICATION_RESPONSE,
+                    },
                 },
             },
         },
@@ -262,20 +281,17 @@ BIF_CREATE_APPLICATION_REQUEST = {
     "iin": "900101300123",
     "mobile_phone": "+77010000000",
     "principal": 1000000,
-    "period": 12,
-    "initial_fee": 0,
     "payment_day": 10,
     "created_by": 42,
 }
 
-BIF_CREATE_APPLICATION_RESPONSE = {
-    "id": 15,
-    "uuid": "1042",
-    "reference_id": "SR-15",
-    "status": "IN_PROGRESS",
-    "redirect_url": None,
-    "redirect_qr": None,
-    "provider_code": "BIF",
+BIF_LOAN_TERMS_RESPONSE = {
+    "client_request_id": 2916069,
+    "contract_total": "4361226.00",
+    "credit_limit": "4300000.00",
+    "min_credit": "1.00",
+    "max_credit": "4300000.00",
+    "term_months": 12,
 }
 
 BIF_WEBHOOK_APPROVED = {
