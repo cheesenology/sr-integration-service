@@ -9,6 +9,7 @@ import bcrypt
 
 from src.features.installment.repo import (
     ApplicationBorrower,
+    DealForApply,
     InstallmentProvider,
     WebhookCredential,
 )
@@ -39,6 +40,35 @@ PROVIDER = InstallmentProvider(
 )
 
 
+# Contract total = the default loan: the initial fee is 0, as in the stored application().
+CONTRACT_TOTAL = Decimal(1000000)
+BIF_LIMIT = Decimal(4300000)
+
+
+def deal(**overrides: Any) -> DealForApply:
+    values: dict[str, Any] = {
+        "company_id": 8,
+        "seller_bin": "222222222222",
+        "seller_name": "TOO Azure",
+        "seller_iban": "KZ01",
+        "contract_total": CONTRACT_TOTAL,
+    }
+    values.update(overrides)
+    return DealForApply(**values)
+
+
+def catalog_row(**overrides: Any) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "provider_code": "BIF",
+        "provider_product_id": "bezzalogovyy-kredit",
+        "period": 12,
+        "principal_min": Decimal("1.00"),
+        "principal_max": BIF_LIMIT,
+    }
+    values.update(overrides)
+    return values
+
+
 def bif_request(**overrides: Any) -> CreateBIFApplicationRequest:
     values: dict[str, Any] = {
         "client_request_id": 3041810,
@@ -47,8 +77,6 @@ def bif_request(**overrides: Any) -> CreateBIFApplicationRequest:
         "iin": "900101300123",
         "mobile_phone": "+7 (701) 000-00-00",
         "principal": 1000000,
-        "period": 12,
-        "initial_fee": Decimal(0),
         "payment_day": 10,
         "created_by": 7,
     }
@@ -86,9 +114,8 @@ def repository() -> MagicMock:
     repo.get_deal_client_request_state = AsyncMock(
         return_value={"status_code": "CONFIRM", "crm_deal_id": 1}
     )
-    repo.get_deal_seller = AsyncMock(
-        return_value={"company_id": 8, "bin": "222222222222", "name": "TOO Azure", "iban": "KZ01"}
-    )
+    repo.get_deal_for_apply = AsyncMock(return_value=deal())
+    repo.list_provider_products = AsyncMock(return_value=[catalog_row()])
     repo.get_applications_by_client_request = AsyncMock(return_value=[])
     repo.insert_application = AsyncMock(return_value=15)
     repo.update_application_after_apply = AsyncMock()

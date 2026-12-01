@@ -9,6 +9,7 @@ from src.schema import BaseSchema
 from .openapi_examples import (
     APPLICATION_RESPONSE,
     BIF_CREATE_APPLICATION_REQUEST,
+    BIF_LOAN_TERMS_RESPONSE,
     BIF_WEBHOOK_APPROVED,
     BIF_WEBHOOK_ISSUED,
     CREATE_APPLICATION_REQUEST,
@@ -187,7 +188,10 @@ class CreateInstallmentApplicationRequest(BaseSchema):
 
 
 class CreateBIFApplicationRequest(BaseSchema):
-    """BI Finance: заявка на беззалоговый кредит. Номер у банка (partnerId) — SR-<id заявки>."""
+    """BI Finance: заявка на беззалоговый кредит. Номер у банка (partnerId) — SR-<id заявки>.
+
+    CRM присылает только сумму займа: срок (12 мес. из каталога) и взнос (сумма договора − займ)
+    считает integrations-sr."""
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -203,9 +207,24 @@ class CreateBIFApplicationRequest(BaseSchema):
     mobile_phone: str = Field(
         description="Телефон заёмщика: +77…, 77… или 87…; в BI Finance уходит 77XXXXXXXXX"
     )
-    principal: int = Field(gt=0, description="Сумма кредита, целое число тенге")
-    period: int = Field(gt=0, description="Срок, месяцев")
-    initial_fee: Decimal = Field(default=Decimal(0), ge=0, description="Первоначальный взнос, ₸")
+    principal: int = Field(
+        gt=0,
+        description=(
+            "Сумма займа, которую выбрал клиент, целое число тенге: ≤ суммы договора и ≤ лимита "
+            "BI Finance (GET /bif/loan-terms, max_credit)"
+        ),
+    )
+    period: int | None = Field(
+        default=None,
+        description="Не нужен: срок BI Finance — из каталога (12 мес.); присланный не учитывается",
+    )
+    initial_fee: Decimal | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "Не нужен: взнос = сумма договора − займ. Если прислан и не совпадает с расчётом — 400"
+        ),
+    )
     payment_day: int = Field(ge=1, le=20, description="День платежа, 1–20")
     created_by: int = Field(description="employee_id менеджера")
 
@@ -235,6 +254,15 @@ class CreateInstallmentApplicationResponse(BaseSchema):
         description="QR-код redirect_url как data:image/svg+xml — рисуется у нас, ссылка не уходит наружу",
     )
     provider_code: str
+    contract_total: Decimal | None = Field(default=None, description="BIF: сумма договора сделки")
+    credit_amount: Decimal | None = Field(default=None, description="BIF: запрошенный займ")
+    initial_fee: Decimal | None = Field(
+        default=None, description="BIF: взнос = contract_total − credit_amount"
+    )
+    top_up: Decimal | None = Field(
+        default=None, description="BIF: доплата клиента; при подаче равна initial_fee"
+    )
+    period: int | None = Field(default=None, description="BIF: срок, мес. (всегда из каталога)")
 
 
 class InstallmentApplicationResponse(BaseSchema):
@@ -294,8 +322,37 @@ class InstallmentApplicationResponse(BaseSchema):
     iin: str | None = Field(
         default=None, description="ИИН заёмщика: введённый при подаче, иначе ИИН клиента сделки"
     )
+    contract_total: Decimal | None = Field(
+        default=None, description="BIF: сумма договора сделки на момент подачи"
+    )
+    credit_amount: Decimal | None = Field(
+        default=None, description="Запрошенный займ (= principal)"
+    )
+    approved_amount: Decimal | None = Field(
+        default=None, description="Одобренная банком сумма (BIF: approvedConditions.amount)"
+    )
+    top_up: Decimal | None = Field(
+        default=None,
+        description=(
+            "BIF: доплата клиента = contract_total − (approved_amount, иначе credit_amount). "
+            "Банк одобрил меньше — доплата растёт, новая заявка не нужна"
+        ),
+    )
     created_at: datetime
     updated_at: datetime
+
+
+class BIFLoanTermsResponse(BaseSchema):
+    """Что показать в форме BI Finance до подачи: взнос = contract_total − выбранный займ."""
+
+    model_config = ConfigDict(json_schema_extra={"examples": [BIF_LOAN_TERMS_RESPONSE]})
+
+    client_request_id: int
+    contract_total: Decimal = Field(description="Сумма договора сделки (с мебелью и техникой)")
+    credit_limit: Decimal = Field(description="Лимит займа BI Finance (каталог, principal_max)")
+    min_credit: Decimal = Field(description="Минимальный займ (каталог, principal_min)")
+    max_credit: Decimal = Field(description="Максимальный займ = min(credit_limit, contract_total)")
+    term_months: int = Field(description="Срок займа, мес. (BI Finance — только 12)")
 
 
 class ApplyInstallmentApplicationRequest(BaseSchema):

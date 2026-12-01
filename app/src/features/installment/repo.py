@@ -59,6 +59,17 @@ class ApplicationBorrower:
 
 
 @dataclass(slots=True, frozen=True)
+class DealForApply:
+    """installment__client_request_get_for_apply: the seller BI Finance pays and the contract."""
+
+    company_id: int | None
+    seller_bin: str | None
+    seller_name: str | None
+    seller_iban: str | None
+    contract_total: Decimal | None
+
+
+@dataclass(slots=True, frozen=True)
 class AllowedBank:
     bank_id: int
     provider_product_id: str | None
@@ -600,8 +611,8 @@ class InstallmentRepository(BaseRepository):
 
     # --- BI Finance ----------------------------------------------------------------
 
-    async def get_deal_seller(self, client_request_id: int) -> dict[str, Any] | None:
-        """Legal entity of the deal's company (initiator_company_tab): BI Finance pays it."""
+    async def get_deal_for_apply(self, client_request_id: int) -> DealForApply | None:
+        """The deal company's legal entity (initiator_company_tab) and the contract total."""
         rows = await self.call_sp(
             "public.installment__client_request_get_for_apply",
             client_request_id,
@@ -611,12 +622,14 @@ class InstallmentRepository(BaseRepository):
         if not rows:
             return None
         row = rows[0]
-        return {
-            "company_id": row.get("company_id"),
-            "bin": row.get("seller_bin"),
-            "name": row.get("seller_name"),
-            "iban": row.get("seller_iban"),
-        }
+        contract_total = row.get("contract_total")
+        return DealForApply(
+            company_id=row.get("company_id"),
+            seller_bin=row.get("seller_bin"),
+            seller_name=row.get("seller_name"),
+            seller_iban=row.get("seller_iban"),
+            contract_total=Decimal(str(contract_total)) if contract_total is not None else None,
+        )
 
     async def find_application_by_uuid(
         self, provider_code: str, uuid: str
