@@ -4,8 +4,6 @@ The bank's statuses come to ``webhook.py``. There is no poll and no refund throu
 """
 
 import asyncio
-import re
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -18,6 +16,7 @@ from ..common import log_event, normalize_iin, require_deal_main_client_request
 from ..constants import ApplicationStatus, InstallmentSource, ProviderCode
 from ..repo import InstallmentProvider, InstallmentRepository
 from ..schemas import (
+    BIFLoanTermsResponse,
     CreateBIFApplicationRequest,
     CreateInstallmentApplicationResponse,
     ExpireResponse,
@@ -25,6 +24,23 @@ from ..schemas import (
     ManualRefundRequest,
 )
 from .client import BIFClient, BIFClientError
+from .order import (
+    Order,
+    bank_error,
+    bif_phone,
+    build_order_payload,
+    config_text,
+    deal_seller,
+)
+from .terms import (
+    BIFProduct,
+    LoanTerms,
+    catalog_product,
+    check_sent_initial_fee,
+    loan_terms,
+    max_credit,
+    require_contract_total,
+)
 from .token import BIFTokenSource, timeout_seconds
 from .working_days import add_working_days
 
@@ -37,18 +53,6 @@ APPLY_UNKNOWN_DETAIL = (
     "BI Finance не ответил на заявку вовремя. Заявка могла дойти до банка: нажмите «Отправить» "
     "ещё раз — уйдёт та же заявка с тем же номером, дубля не будет."
 )
-
-
-@dataclass(slots=True, frozen=True)
-class _Order:
-    """What goes to the bank: from the request, or from the stored application on a repeat."""
-
-    application_id: int
-    reference_id: str
-    principal: int
-    period: int
-    initial_fee: Decimal
-    payment_day: int
 
 
 class BIFService:
@@ -87,12 +91,15 @@ class BIFService:
                 detail="Телефон — мобильный номер Казахстана: +77XXXXXXXXX.",
             )
         # Placeholders of the seed are «not configured» before anything is stored.
-        _config_text(provider, "product_code")
-        _config_text(provider, "dealer_id")
-        seller = await self._seller(request.client_request_id)
+        product = await self._product(config_text(provider, "product_code"))
+        config_text(provider, "dealer_id")
+        deal = await self.repository.get_deal_for_apply(request.client_request_id)
+        seller = deal_seller(deal)
+        terms = loan_terms(deal.contract_total if deal else None, request.principal, product)
+        check_sent_initial_fee(request.initial_fee, terms)
 
-        repeated = await self._unanswered_application(request)
-        order = repeated or await self._insert_application(provider, request, iin, phone)
+        repeated = await self._unanswered_application(request, terms)
+        order = repeated or await self._insert_application(provider, request, terms, iin, phone)
         payload = build_order_payload(provider, order, seller=seller, iin=iin, phone=phone)
         await log_event(
             self.repository,
@@ -151,9 +158,40 @@ class BIFService:
             redirect_url=None,
             redirect_qr=None,
             provider_code=ProviderCode.BIF,
+            contract_total=terms.contract_total,
+            credit_amount=Decimal(terms.credit_amount),
+            initial_fee=terms.initial_fee,
+            top_up=terms.initial_fee,
+            period=terms.period,
         )
 
-    async def _unanswered_application(self, request: CreateBIFApplicationRequest) -> _Order | None:
+    async def get_loan_terms(self, client_request_id: int) -> BIFLoanTermsResponse:
+        """What the CRM form shows before sending: the contract total and the loan bounds."""
+        provider = await self._require_provider()
+        product = await self._product(config_text(provider, "product_code"))
+        deal = await self.repository.get_deal_for_apply(client_request_id)
+        if deal is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Сделка client_request_id={client_request_id} не найдена.",
+            )
+        contract_total = require_contract_total(deal.contract_total)
+        return BIFLoanTermsResponse(
+            client_request_id=client_request_id,
+            contract_total=contract_total,
+            credit_limit=product.principal_max,
+            min_credit=product.principal_min,
+            max_credit=max_credit(contract_total, product),
+            term_months=product.period,
+        )
+
+    async def _product(self, product_code: str) -> BIFProduct:
+        rows = await self.repository.list_provider_products(ProviderCode.BIF, current_only=True)
+        return catalog_product(rows, product_code)
+
+    async def _unanswered_application(
+        self, request: CreateBIFApplicationRequest, terms: LoanTerms
+    ) -> Order | None:
         """An application of this deal the bank did not answer (APPLY_UNKNOWN) goes again with its
         partnerId: the bank does not create a second one for it (ТЗ, раздел 5)."""
         applications = await self.repository.get_applications_by_client_request(
@@ -166,9 +204,9 @@ class BIFService:
             ):
                 continue
             same_terms = (
-                application.principal == Decimal(request.principal)
-                and application.period == request.period
-                and (application.initial_fee or Decimal(0)) == request.initial_fee
+                application.principal == Decimal(terms.credit_amount)
+                and application.period == terms.period
+                and (application.initial_fee or Decimal(0)) == terms.initial_fee
                 and application.payment_day == request.payment_day
             )
             borrower = await self.repository.get_application_borrower(application.id)
@@ -197,12 +235,12 @@ class BIFService:
                         f"день платежа {application.payment_day})."
                     ),
                 )
-            return _Order(
+            return Order(
                 application_id=application.id,
                 reference_id=application.reference_id or f"SR-{application.id}",
-                principal=request.principal,
-                period=request.period,
-                initial_fee=request.initial_fee,
+                principal=terms.credit_amount,
+                period=terms.period,
+                initial_fee=terms.initial_fee,
                 payment_day=request.payment_day,
             )
         return None
@@ -211,9 +249,10 @@ class BIFService:
         self,
         provider: InstallmentProvider,
         request: CreateBIFApplicationRequest,
+        terms: LoanTerms,
         iin: str,
         phone: str,
-    ) -> _Order:
+    ) -> Order:
         days = provider.config.get("expire_working_days", DEFAULT_EXPIRE_WORKING_DAYS)
         expires_at = add_working_days(datetime.now(UTC), int(days))
         # Committed before the bank call: the partnerId the bank gets must stay ours even if
@@ -222,33 +261,33 @@ class BIFService:
             lambda repo: repo.insert_application(
                 client_request_id=request.client_request_id,
                 provider_id=provider.id,
-                product_id=_config_text(provider, "product_code"),
+                product_id=config_text(provider, "product_code"),
                 bank_id=request.bank_id,
                 loan_type="credit",
-                principal=Decimal(request.principal),
-                period=request.period,
+                principal=Decimal(terms.credit_amount),
+                period=terms.period,
                 created_by=request.created_by,
                 iin=iin,
                 mobile_phone=phone,
                 status=ApplicationStatus.NEW,
-                initial_fee=request.initial_fee,
+                initial_fee=terms.initial_fee,
                 payment_day=request.payment_day,
                 expires_at=expires_at,
             )
         )
-        return _Order(
+        return Order(
             application_id=application_id,
             reference_id=f"SR-{application_id}",
-            principal=request.principal,
-            period=request.period,
-            initial_fee=request.initial_fee,
+            principal=terms.credit_amount,
+            period=terms.period,
+            initial_fee=terms.initial_fee,
             payment_day=request.payment_day,
         )
 
     async def _send_order(
         self,
         provider: InstallmentProvider,
-        order: _Order,
+        order: Order,
         payload: dict[str, Any],
         *,
         repeated: bool,
@@ -303,7 +342,7 @@ class BIFService:
                 raise await self._order_refused(order, exc, repeated=repeated) from exc
 
     async def _order_refused(
-        self, order: _Order, exc: BIFClientError, *, repeated: bool
+        self, order: Order, exc: BIFClientError, *, repeated: bool
     ) -> HTTPException:
         """What the manager sees. BI Finance's ``message`` goes to ``detail`` as is."""
         if exc.maybe_sent:
@@ -320,7 +359,7 @@ class BIFService:
         return bank_error(exc)
 
     async def _app_id_taken(
-        self, order: _Order, app_id: str, answer: dict[str, Any]
+        self, order: Order, app_id: str, answer: dict[str, Any]
     ) -> HTTPException:
         """The bank answered with an appId another of our applications already holds. Its statuses
         go to that application, so this one can never be tracked: APPLY_FAILED (frees the deal),
@@ -344,7 +383,7 @@ class BIFService:
             ),
         )
 
-    async def _mark_failed(self, order: _Order, *, error: str, answer: Any = None) -> None:
+    async def _mark_failed(self, order: Order, *, error: str, answer: Any = None) -> None:
         await log_event(
             self.repository,
             "BIF_APPLY_FAILED",
@@ -354,7 +393,7 @@ class BIFService:
         )
         await self.repository.committed(lambda repo: repo.mark_apply_failed(order.application_id))
 
-    async def _mark_unknown(self, order: _Order, *, error: str, answer: Any = None) -> None:
+    async def _mark_unknown(self, order: Order, *, error: str, answer: Any = None) -> None:
         await log_event(
             self.repository,
             "BIF_APPLY_UNKNOWN",
@@ -363,23 +402,6 @@ class BIFService:
             payload={"error": error, "response": answer},
         )
         await self.repository.committed(lambda repo: repo.mark_apply_unknown(order.application_id))
-
-    async def _seller(self, client_request_id: int) -> dict[str, str]:
-        """Who BI Finance pays: the deal company's legal entity from initiator_company_tab."""
-        seller = await self.repository.get_deal_seller(client_request_id)
-        values = {
-            key: str((seller or {}).get(key) or "").strip() for key in ("bin", "name", "iban")
-        }
-        if not all(values.values()) or not re.fullmatch(r"\d{12}", values["bin"]):
-            company_id = (seller or {}).get("company_id")
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=(
-                    "BI Finance: у ТОО сделки не заполнены БИН, название или счёт "
-                    f"(initiator_company_tab, company_id={company_id})."
-                ),
-            )
-        return values
 
     # --- manual refund and expiry ---------------------------------------------------
 
@@ -438,93 +460,3 @@ class BIFService:
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Не настроен вход BI Finance на наш метод статусов (webhook_username/password).",
             )
-
-
-def bif_phone(raw_phone: str) -> str | None:
-    """77XXXXXXXXX — the only format BI Finance takes; 8701… and +7 are converted."""
-    digits = "".join(symbol for symbol in raw_phone if symbol.isdigit())
-    if len(digits) == 11 and digits.startswith("8"):
-        digits = "7" + digits[1:]
-    if len(digits) == 10 and digits.startswith("7"):
-        digits = "7" + digits
-    if len(digits) != 11 or not digits.startswith("77"):
-        return None
-    return digits
-
-
-def build_order_payload(
-    provider: InstallmentProvider,
-    order: _Order,
-    *,
-    seller: dict[str, str],
-    iin: str,
-    phone: str,
-) -> dict[str, Any]:
-    """Body of POST /api/callbacks/mortgage/orders (ТЗ, раздел 3)."""
-    initial_fee: int | float = (
-        int(order.initial_fee)
-        if order.initial_fee == order.initial_fee.to_integral()
-        else float(order.initial_fee)
-    )
-    return {
-        "partnerId": order.reference_id,
-        "orderData": {
-            "productCode": _config_text(provider, "product_code"),
-            "dealerId": _config_text(provider, "dealer_id"),
-            "sellerBin": seller["bin"],
-            "sellerCompany": seller["name"],
-            "sellerIban": seller["iban"],
-            "person": {"iin": iin, "mobilePhone": phone},
-            "loanInfo": {
-                "creditAmount": order.principal,
-                "creditTerm": order.period,
-                "initialFee": initial_fee,
-                "paymentDate": str(order.payment_day),
-                "repaymentType": str(provider.config.get("repayment_type", "0")),
-            },
-            "schemeDefPayment": str(provider.config.get("scheme_def_payment", "0")),
-            "isDeferredPrincipal": bool(provider.config.get("is_deferred_principal", False)),
-        },
-    }
-
-
-def bank_error(exc: BIFClientError) -> HTTPException:
-    message = exc.message or "BI Finance отклонил заявку."
-    match exc.status_code:
-        case status.HTTP_400_BAD_REQUEST:
-            return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=message)
-        case status.HTTP_409_CONFLICT:
-            return HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"У клиента уже есть активная заявка в BI Finance. {message}".strip(),
-            )
-        case status.HTTP_403_FORBIDDEN:
-            return HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"BI Finance: у нашей учётки нет права создавать заявки. {message}".strip(),
-            )
-        case status.HTTP_429_TOO_MANY_REQUESTS:
-            return HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="BI Finance: слишком частые запросы, повторите через минуту.",
-            )
-        case _:
-            return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=message)
-
-
-def _configured(value: object) -> bool:
-    """Not a seed placeholder: REPLACE_ME or a BIN of zeros (03_providers_and_banks.sql)."""
-    if not isinstance(value, str) or not value.strip():
-        return False
-    text = value.strip()
-    return "REPLACE_ME" not in text.upper() and set(text) != {"0"}
-
-
-def _config_text(provider: InstallmentProvider, key: str) -> str:
-    value = provider.config.get(key)
-    if _configured(value):
-        return str(value).strip()
-    raise HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail=f"BI Finance: не задан config.{key} провайдера.",
-    )
