@@ -72,6 +72,8 @@ def build_order_payload(
     )
     return {
         "partnerId": order.reference_id,
+        # The TEST gateway rejects the order without orderId; the ТЗ only names partnerId.
+        "orderId": order.reference_id,
         "orderData": {
             "productCode": config_text(provider, "product_code"),
             "dealerId": config_text(provider, "dealer_id"),
