@@ -56,6 +56,8 @@ async def test_create_sends_order_with_partner_id_and_stores_app_id():
 
     payload = svc.client.create_order.await_args.args[2]
     assert payload["partnerId"] == "SR-15"
+    # The gateway validates orderId (400 "orderId: must not be blank"), the ТЗ names it partnerId.
+    assert payload["orderId"] == "SR-15"
     order = payload["orderData"]
     assert order["person"] == {"iin": "900101300123", "mobilePhone": "77010000000"}
     assert order["loanInfo"] == {
