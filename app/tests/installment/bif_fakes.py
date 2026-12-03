@@ -52,6 +52,8 @@ def deal(**overrides: Any) -> DealForApply:
         "seller_name": "TOO Azure",
         "seller_iban": "KZ01",
         "contract_total": CONTRACT_TOTAL,
+        "seller_bik": "IRTYKZKA",
+        "repair_address": "РК, Астана г., пр. Туран, уч. 55/11, кв. 5",
     }
     values.update(overrides)
     return DealForApply(**values)

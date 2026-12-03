@@ -10,9 +10,6 @@ from fastapi import HTTPException, status
 from ..repo import DealForApply, InstallmentProvider
 from .client import BIFClientError
 
-# ТЗ: repaymentType — всегда "0" (рассрочка 0 %).
-BIF_REPAYMENT_TYPE = "0"
-
 
 @dataclass(slots=True, frozen=True)
 class Order:
@@ -24,24 +21,41 @@ class Order:
     period: int
     initial_fee: Decimal
     payment_day: int
+    object_cost: Decimal
 
 
 def deal_seller(deal: DealForApply | None) -> dict[str, str]:
-    """Who BI Finance pays: the deal company's legal entity from initiator_company_tab."""
+    """Who BI Finance pays: the deal company's legal entity from initiator_company_tab and the
+    BIK of that account's bank (bank_account_tab by the account number)."""
     values = {
         "bin": str((deal.seller_bin if deal else None) or "").strip(),
         "name": str((deal.seller_name if deal else None) or "").strip(),
         "iban": str((deal.seller_iban if deal else None) or "").strip(),
+        "bik": str((deal.seller_bik if deal else None) or "").strip(),
     }
     if not all(values.values()) or not re.fullmatch(r"\d{12}", values["bin"]):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
-                "BI Finance: у ТОО сделки не заполнены БИН, название или счёт "
-                f"(initiator_company_tab, company_id={deal.company_id if deal else None})."
+                "BI Finance: у ТОО сделки не заполнены БИН, название, счёт или БИК банка "
+                "(initiator_company_tab; БИК — bank_account_tab по этому счёту), "
+                f"company_id={deal.company_id if deal else None}."
             ),
         )
     return values
+
+
+def deal_repair_address(deal: DealForApply | None) -> str:
+    """The flat under repair: the deal's ЖК address and flat number (installment__client_request_get_for_apply)."""
+    address = str((deal.repair_address if deal else None) or "").strip()
+    if not address:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "У сделки нет адреса объекта ремонта: укажите ЖК (с адресом) и номер квартиры."
+            ),
+        )
+    return address
 
 
 def bif_phone(raw_phone: str) -> str | None:
@@ -63,35 +77,39 @@ def build_order_payload(
     seller: dict[str, str],
     iin: str,
     phone: str,
+    repair_address: str,
 ) -> dict[str, Any]:
-    """Body of POST /api/callbacks/mortgage/orders (ТЗ, раздел 3)."""
-    initial_fee: int | float = (
-        int(order.initial_fee)
-        if order.initial_fee == order.initial_fee.to_integral()
-        else float(order.initial_fee)
-    )
+    """Body of POST /api/callbacks/mortgage/orders: the bank's sample of 03.12.2026 (the ТЗ is
+    out of date — it names the number partnerId and has no BIK, object cost or address)."""
     return {
-        "partnerId": order.reference_id,
-        # The TEST gateway rejects the order without orderId; the ТЗ only names partnerId.
         "orderId": order.reference_id,
         "orderData": {
-            "productCode": config_text(provider, "product_code"),
             "dealerId": config_text(provider, "dealer_id"),
             "sellerBin": seller["bin"],
             "sellerCompany": seller["name"],
+            "sellerBik": seller["bik"],
             "sellerIban": seller["iban"],
+            "productCode": config_text(provider, "product_code"),
+            "additionalInformation": "",
             "person": {"iin": iin, "mobilePhone": phone},
             "loanInfo": {
+                "objectCost": _amount(order.object_cost),
                 "creditAmount": order.principal,
+                "initialFee": _amount(order.initial_fee),
                 "creditTerm": order.period,
-                "initialFee": initial_fee,
+                "repaymentType": str(provider.config.get("repayment_type", "0")),
                 "paymentDate": str(order.payment_day),
-                "repaymentType": BIF_REPAYMENT_TYPE,
             },
-            "schemeDefPayment": str(provider.config.get("scheme_def_payment", "0")),
+            # No Kazakh address in our data (08_bif_order_seller_bik_address.sql).
+            "repairAddress": {"addressKaz": "", "addressRu": repair_address},
             "isDeferredPrincipal": bool(provider.config.get("is_deferred_principal", False)),
+            "schemeDefPayment": str(provider.config.get("scheme_def_payment", "0")),
         },
     }
+
+
+def _amount(value: Decimal) -> int | float:
+    return int(value) if value == value.to_integral() else float(value)
 
 
 def bank_error(exc: BIFClientError) -> HTTPException:

@@ -30,6 +30,7 @@ from .order import (
     bif_phone,
     build_order_payload,
     config_text,
+    deal_repair_address,
     deal_seller,
 )
 from .terms import (
@@ -45,7 +46,7 @@ from .token import BIFTokenSource, timeout_seconds
 from .working_days import add_working_days
 
 DEFAULT_EXPIRE_WORKING_DAYS = 3
-# 502/503/timeout: the ТЗ says repeat with the same partnerId. One repeat right away, the next
+# 502/503/timeout: the ТЗ says repeat with the same order number (orderId). One repeat right away, the next
 # one is the manager's click (the same application goes again, see _unanswered_application).
 REPEAT_DELAY_SECONDS = 1.0
 
@@ -95,12 +96,15 @@ class BIFService:
         config_text(provider, "dealer_id")
         deal = await self.repository.get_deal_for_apply(request.client_request_id)
         seller = deal_seller(deal)
+        repair_address = deal_repair_address(deal)
         terms = loan_terms(deal.contract_total if deal else None, request.principal, product)
         check_sent_initial_fee(request.initial_fee, terms)
 
         repeated = await self._unanswered_application(request, terms)
         order = repeated or await self._insert_application(provider, request, terms, iin, phone)
-        payload = build_order_payload(provider, order, seller=seller, iin=iin, phone=phone)
+        payload = build_order_payload(
+            provider, order, seller=seller, iin=iin, phone=phone, repair_address=repair_address
+        )
         await log_event(
             self.repository,
             "BIF_APPLY_REPEAT" if repeated else "APPLICATION_INIT",
@@ -193,7 +197,7 @@ class BIFService:
         self, request: CreateBIFApplicationRequest, terms: LoanTerms
     ) -> Order | None:
         """An application of this deal the bank did not answer (APPLY_UNKNOWN) goes again with its
-        partnerId: the bank does not create a second one for it (ТЗ, раздел 5)."""
+        orderId: the bank does not create a second one for it (ТЗ, раздел 5)."""
         applications = await self.repository.get_applications_by_client_request(
             request.client_request_id
         )
@@ -242,6 +246,7 @@ class BIFService:
                 period=terms.period,
                 initial_fee=terms.initial_fee,
                 payment_day=request.payment_day,
+                object_cost=terms.contract_total,
             )
         return None
 
@@ -255,7 +260,7 @@ class BIFService:
     ) -> Order:
         days = provider.config.get("expire_working_days", DEFAULT_EXPIRE_WORKING_DAYS)
         expires_at = add_working_days(datetime.now(UTC), int(days))
-        # Committed before the bank call: the partnerId the bank gets must stay ours even if
+        # Committed before the bank call: the orderId the bank gets must stay ours even if
         # this request fails later.
         application_id = await self.repository.committed(
             lambda repo: repo.insert_application(
@@ -282,6 +287,7 @@ class BIFService:
             period=terms.period,
             initial_fee=terms.initial_fee,
             payment_day=request.payment_day,
+            object_cost=terms.contract_total,
         )
 
     async def _send_order(
@@ -292,7 +298,7 @@ class BIFService:
         *,
         repeated: bool,
     ) -> dict[str, Any]:
-        """``repeated`` — the bank may already hold this partnerId (a repeat or a lost answer)."""
+        """``repeated`` — the bank may already hold this orderId (a repeat or a lost answer)."""
         attempts = 1 + int(provider.config.get("repeat_attempts", 1))
         rejected_token: str | None = None
         attempt = 0
@@ -323,11 +329,11 @@ class BIFService:
                     and isinstance(exc.body, dict)
                     and exc.body.get("appId")
                 ):
-                    # A repeat of a partnerId the bank already took, answered with its appId.
+                    # A repeat of an orderId the bank already took, answered with its appId.
                     # On a first send 409 means another active application of the client.
                     return exc.body
                 if exc.maybe_sent:
-                    # From here on the bank may hold this partnerId.
+                    # From here on the bank may hold this orderId.
                     repeated = True
                 if exc.maybe_sent and attempt < attempts:
                     await log_event(
@@ -351,7 +357,7 @@ class BIFService:
                 status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=APPLY_UNKNOWN_DETAIL
             )
         if exc.status_code == status.HTTP_409_CONFLICT and repeated:
-            # The bank already has this partnerId but did not tell its appId: the application
+            # The bank already has this orderId but did not tell its appId: the application
             # stays APPLY_UNKNOWN until the bank's statuses can be matched (PLAN.md, вопрос 4).
             await self._mark_unknown(order, error=exc.message, answer=exc.body)
             return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.message)

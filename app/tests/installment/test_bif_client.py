@@ -50,7 +50,7 @@ async def test_order_goes_with_bearer_token(gateway):
         200, json={"code": "SUCCESS", "appId": "1042", "message": "Заявка создана"}
     )
 
-    answer = await BIFClient().create_order(BASE, "tok", {"partnerId": "SR-1"}, timeout_seconds=5)
+    answer = await BIFClient().create_order(BASE, "tok", {"orderId": "SR-1"}, timeout_seconds=5)
 
     assert answer["appId"] == "1042"
     request = gateway["requests"][0]
