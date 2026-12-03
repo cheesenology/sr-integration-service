@@ -37,7 +37,7 @@ def _service(repo: MagicMock | None = None) -> BIFService:
 
 
 @pytest.mark.asyncio
-async def test_create_sends_order_with_partner_id_and_stores_app_id():
+async def test_create_sends_order_with_order_id_and_stores_app_id():
     svc = _service()
 
     answer = await svc.create_application(bif_request())
@@ -55,21 +55,34 @@ async def test_create_sends_order_with_partner_id_and_stores_app_id():
     assert insert["expires_at"] is not None
 
     payload = svc.client.create_order.await_args.args[2]
-    assert payload["partnerId"] == "SR-15"
-    # The gateway validates orderId (400 "orderId: must not be blank"), the ТЗ names it partnerId.
+    # The bank's sample of 03.12.2026: the number is orderId only, no partnerId.
+    assert set(payload) == {"orderId", "orderData"}
     assert payload["orderId"] == "SR-15"
     order = payload["orderData"]
-    assert order["person"] == {"iin": "900101300123", "mobilePhone": "77010000000"}
-    assert order["loanInfo"] == {
-        "creditAmount": 1000000,
-        "creditTerm": 12,
-        "initialFee": 0,
-        "paymentDate": "10",
-        "repaymentType": "0",
+    assert order == {
+        "dealerId": "111111111111",
+        "sellerBin": "222222222222",
+        "sellerCompany": "TOO Azure",
+        "sellerBik": "IRTYKZKA",
+        "sellerIban": "KZ01",
+        "productCode": "bezzalogovyy-kredit",
+        "additionalInformation": "",
+        "person": {"iin": "900101300123", "mobilePhone": "77010000000"},
+        "loanInfo": {
+            "objectCost": 1000000,
+            "creditAmount": 1000000,
+            "initialFee": 0,
+            "creditTerm": 12,
+            "repaymentType": "0",
+            "paymentDate": "10",
+        },
+        "repairAddress": {
+            "addressKaz": "",
+            "addressRu": "РК, Астана г., пр. Туран, уч. 55/11, кв. 5",
+        },
+        "isDeferredPrincipal": False,
+        "schemeDefPayment": "0",
     }
-    # Seller of the deal's company (8), not the default one.
-    assert order["sellerBin"] == "222222222222"
-    assert order["schemeDefPayment"] == "0" and order["isDeferredPrincipal"] is False
     assert svc.client.create_order.await_args.args[1] == "access-1"
 
     after = svc.repository.update_application_after_apply.await_args.kwargs
@@ -147,8 +160,8 @@ async def test_timeout_is_repeated_with_same_partner_id_then_unknown():
 
     assert exc.value.status_code == 504
     assert svc.client.create_order.await_count == 2
-    partner_ids = {call.args[2]["partnerId"] for call in svc.client.create_order.await_args_list}
-    assert partner_ids == {"SR-15"}
+    order_ids = {call.args[2]["orderId"] for call in svc.client.create_order.await_args_list}
+    assert order_ids == {"SR-15"}
     svc.repository.mark_apply_unknown.assert_awaited_once_with(15)
     svc.repository.mark_apply_failed.assert_not_awaited()
 
@@ -180,7 +193,7 @@ async def test_unanswered_application_goes_again_without_new_insert():
     answer = await svc.create_application(bif_request())
 
     repo.insert_application.assert_not_awaited()
-    assert svc.client.create_order.await_args.args[2]["partnerId"] == "SR-21"
+    assert svc.client.create_order.await_args.args[2]["orderId"] == "SR-21"
     assert answer.id == 21
     assert "BIF_APPLY_REPEAT" in events(repo)
 
@@ -268,6 +281,7 @@ async def test_seller_from_deal_company():
         deal(company_id=2, seller_bin=None, seller_name="TOO Shipment", seller_iban=None),
         deal(company_id=5, seller_bin="123", seller_name="TOO X"),
         deal(company_id=5, seller_bin="123456789012", seller_name="TOO X", seller_iban=" "),
+        deal(company_id=5, seller_bik=None),
     ],
 )
 async def test_no_seller_no_application(seller):

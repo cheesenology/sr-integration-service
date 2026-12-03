@@ -1,6 +1,7 @@
 """BI Finance: the loan against the contract total — initial fee, term, limits, the form preview."""
 
 import json
+from dataclasses import replace
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
 
@@ -15,6 +16,7 @@ from src.features.installment.deps import get_bif_service
 from src.features.installment.repo import InstallmentRepository
 from src.main import app
 from tests.installment.bif_fakes import (
+    PROVIDER,
     application,
     bif_request,
     catalog_row,
@@ -64,24 +66,83 @@ async def test_initial_fee_is_contract_total_minus_loan_and_term_is_12():
 
 
 @pytest.mark.asyncio
-async def test_repayment_type_is_0_whatever_the_config_says():
+async def test_repayment_type_comes_from_the_config():
     repo = _repo_with_contract(Decimal(5000000))
-    provider = await repo.get_provider_by_code("BIF")
     repo.get_provider_by_code = AsyncMock(
-        return_value=type(provider)(
-            id=provider.id,
-            code=provider.code,
-            base_url=provider.base_url,
-            config={**provider.config, "repayment_type": "1"},
-        )
+        return_value=replace(PROVIDER, config={**PROVIDER.config, "repayment_type": "1"})
     )
     svc = _service(repo)
 
     await svc.create_application(bif_request())
 
     assert svc.client.create_order.await_args.args[2]["orderData"]["loanInfo"]["repaymentType"] == (
-        "0"
+        "1"
     )
+
+
+@pytest.mark.asyncio
+async def test_object_cost_is_the_contract_total():
+    svc = _service(_repo_with_contract(Decimal("5000000.00")))
+
+    await svc.create_application(bif_request(principal=1000000))
+
+    loan = svc.client.create_order.await_args.args[2]["orderData"]["loanInfo"]
+    assert (loan["objectCost"], loan["creditAmount"], loan["initialFee"]) == (
+        5000000,
+        1000000,
+        4000000,
+    )
+
+
+@pytest.mark.asyncio
+async def test_no_repair_address_is_400():
+    repo = repository()
+    repo.get_deal_for_apply = AsyncMock(return_value=deal(repair_address=" "))
+    svc = _service(repo)
+
+    with pytest.raises(HTTPException) as exc:
+        await svc.create_application(bif_request())
+
+    assert exc.value.status_code == 400
+    assert "адреса объекта ремонта" in exc.value.detail
+    repo.insert_application.assert_not_awaited()
+
+
+NEW_CODE = "bezzalogovyy-kredit-big-park"
+
+
+@pytest.mark.asyncio
+async def test_new_product_code_in_config_and_catalog_works():
+    repo = _repo_with_contract(Decimal(5000000))
+    repo.get_provider_by_code = AsyncMock(
+        return_value=replace(PROVIDER, config={**PROVIDER.config, "product_code": NEW_CODE})
+    )
+    repo.list_provider_products = AsyncMock(
+        return_value=[catalog_row(provider_product_id=NEW_CODE)]
+    )
+    svc = _service(repo)
+
+    terms = await svc.get_loan_terms(3041810)
+    await svc.create_application(bif_request())
+
+    assert terms.max_credit == Decimal(4300000)
+    assert repo.insert_application.await_args.kwargs["product_id"] == NEW_CODE
+    assert svc.client.create_order.await_args.args[2]["orderData"]["productCode"] == NEW_CODE
+
+
+@pytest.mark.asyncio
+async def test_new_product_code_only_in_config_is_503():
+    repo = _repo_with_contract(Decimal(5000000))
+    repo.get_provider_by_code = AsyncMock(
+        return_value=replace(PROVIDER, config={**PROVIDER.config, "product_code": NEW_CODE})
+    )
+    svc = _service(repo)
+
+    with pytest.raises(HTTPException) as exc:
+        await svc.get_loan_terms(3041810)
+
+    assert exc.value.status_code == 503
+    assert NEW_CODE in exc.value.detail
 
 
 @pytest.mark.asyncio

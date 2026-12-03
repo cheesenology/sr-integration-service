@@ -16,7 +16,7 @@ from loguru import logger
 class BIFClientError(Exception):
     """A failed call. ``message`` — BI Finance's ``message`` (shown to the manager), ``body`` — the
     whole answer for the event log. ``maybe_sent`` — the order may have reached the bank (read
-    timeout, dropped connection, 5xx): a repeat must go with the same partnerId."""
+    timeout, dropped connection, 5xx): a repeat must go with the same orderId."""
 
     def __init__(
         self,
