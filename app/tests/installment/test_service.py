@@ -259,6 +259,35 @@ async def test_webhook_keeps_borrower_and_contract():
 
 
 @pytest.mark.asyncio
+async def test_webhook_issued_refused_by_deal_rolls_back_only_the_apply():
+    """A paid deal refuses the credit: only the savepoint rolls back, ISSUED stays (03.12.2026)."""
+    svc = _service()
+    svc.ff_repository.get_application_by_reference_or_uuid = AsyncMock(return_value=_found())
+    svc.ff_repository.get_application_by_id = AsyncMock(
+        side_effect=[
+            _application(),
+            _application(status="ISSUED", client_request_credit_detail_id=None),
+        ]
+    )
+    savepoint = MagicMock()
+    savepoint.__aenter__ = AsyncMock()
+    savepoint.__aexit__ = AsyncMock(return_value=False)
+    svc.ff_repository.savepoint = MagicMock(return_value=savepoint)
+    svc.ff_repository.apply_application_to_deal = AsyncMock(
+        side_effect=RuntimeError("Можно делать менять рассрочку только в статусе Принято")
+    )
+
+    ack = await svc.handle_webhook(_hook(), authorization_header="Basic x")
+
+    assert ack.ok is True
+    assert svc.ff_repository.update_application_from_webhook.await_args.kwargs["status"] == "ISSUED"
+    savepoint.__aenter__.assert_awaited_once()
+    exc_type = savepoint.__aexit__.await_args.args[0]
+    assert exc_type is RuntimeError
+    assert "AUTO_APPLY_FAILED" in _events(svc)
+
+
+@pytest.mark.asyncio
 async def test_webhook_drops_bank_placeholders():
     svc = _service()
     svc.ff_repository.get_application_by_reference_or_uuid = AsyncMock(
