@@ -1333,10 +1333,13 @@ class FFService:
         )
 
         try:
-            credit_detail_id = await self.ff_repository.apply_application_to_deal(
-                application_id=application_id,
-                created_by=application.created_by,
-            )
+            # Savepoint: a refusal of the deal (paid, signed) aborts only this step. Without it the
+            # failed call aborts the request transaction and the bank's ISSUED is lost after our 200.
+            async with self.ff_repository.savepoint():
+                credit_detail_id = await self.ff_repository.apply_application_to_deal(
+                    application_id=application_id,
+                    created_by=application.created_by,
+                )
         except Exception as exc:
             logger.warning(
                 "Auto-apply failed | application_id={application_id} error={error}",
