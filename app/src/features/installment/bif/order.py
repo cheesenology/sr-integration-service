@@ -87,7 +87,8 @@ def build_order_payload(
             "dealerId": config_text(provider, "dealer_id"),
             "sellerBin": seller["bin"],
             "sellerCompany": seller["name"],
-            "sellerBik": seller["bik"],
+            # The gateway validates sellerBic (400 sellerRequisitesComplete); the sample of 03.12 said sellerBik.
+            "sellerBic": seller["bik"],
             "sellerIban": seller["iban"],
             "productCode": config_text(provider, "product_code"),
             "additionalInformation": "",
