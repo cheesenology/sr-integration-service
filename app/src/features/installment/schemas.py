@@ -188,7 +188,7 @@ class CreateInstallmentApplicationRequest(BaseSchema):
 
 
 class CreateBIFApplicationRequest(BaseSchema):
-    """BI Finance: заявка на беззалоговый кредит. Номер у банка (partnerId) — SR-<id заявки>.
+    """BI Finance: заявка на беззалоговый кредит. Номер у банка (orderId) — SR-<id заявки>.
 
     CRM присылает только сумму займа: срок (12 мес. из каталога) и взнос (сумма договора − займ)
     считает integrations-sr."""

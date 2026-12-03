@@ -67,6 +67,8 @@ class DealForApply:
     seller_name: str | None
     seller_iban: str | None
     contract_total: Decimal | None
+    seller_bik: str | None = None
+    repair_address: str | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -612,7 +614,8 @@ class InstallmentRepository(BaseRepository):
     # --- BI Finance ----------------------------------------------------------------
 
     async def get_deal_for_apply(self, client_request_id: int) -> DealForApply | None:
-        """The deal company's legal entity (initiator_company_tab) and the contract total."""
+        """The deal company's legal entity with its bank's BIK, the contract total, the repair
+        address."""
         rows = await self.call_sp(
             "public.installment__client_request_get_for_apply",
             client_request_id,
@@ -629,6 +632,8 @@ class InstallmentRepository(BaseRepository):
             seller_name=row.get("seller_name"),
             seller_iban=row.get("seller_iban"),
             contract_total=Decimal(str(contract_total)) if contract_total is not None else None,
+            seller_bik=row.get("seller_bik"),
+            repair_address=row.get("repair_address"),
         )
 
     async def find_application_by_uuid(

@@ -69,7 +69,7 @@ class BIFWebhookService:
         """We learn the appId only from the bank's answer to the order. If that answer is late or
         lost, the bank's first status comes for an appId we do not know yet: while such orders
         exist, answer 503 so that the bank repeats (ТЗ: 5xx — повтор). The hook has no
-        partnerId to tell them apart (PLAN.md, вопрос к BI Finance)."""
+        orderId to tell them apart (PLAN.md, вопрос к BI Finance)."""
         waiting = await self.repository.count_applications_awaiting_bank_number(ProviderCode.BIF)
         payload = {"app_id": hook.app_id, "status": hook.status, "awaiting_bank_number": waiting}
         if waiting > 0:
