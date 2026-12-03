@@ -63,7 +63,7 @@ async def test_create_sends_order_with_order_id_and_stores_app_id():
         "dealerId": "111111111111",
         "sellerBin": "222222222222",
         "sellerCompany": "TOO Azure",
-        "sellerBik": "IRTYKZKA",
+        "sellerBic": "IRTYKZKA",
         "sellerIban": "KZ01",
         "productCode": "bezzalogovyy-kredit",
         "additionalInformation": "",
