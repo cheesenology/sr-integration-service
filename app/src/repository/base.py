@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Self
 
 from asyncpg import Connection, Record
+from asyncpg.transaction import Transaction
 
 from src.database.pool import get_db_pool
 from src.exceptions import map_asyncpg_errors
@@ -42,6 +43,11 @@ class BaseRepository:
         pool = await get_db_pool()
         async with pool.acquire() as connection, connection.transaction():
             return await action(type(self)(connection=connection))
+
+    def savepoint(self) -> Transaction:
+        """``async with repo.savepoint():`` — inside the request transaction a savepoint, so a
+        failed step rolls back alone and the transaction stays usable."""
+        return self.connection.transaction()
 
     async def fetchrow(self, query: str, *args: object) -> Record | None:
         with map_asyncpg_errors():
