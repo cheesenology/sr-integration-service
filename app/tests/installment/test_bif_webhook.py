@@ -58,11 +58,16 @@ async def test_approved_stores_conditions_as_sent_and_comment():
 async def test_approved_reads_credit_amount_and_term_as_the_bank_sends_them():
     repo = repository()
     svc = BIFWebhookService(repo)
-    conditions = {"creditTerm": 12, "initialFee": 1029189.0, "creditAmount": 3000000.0,
-                  "monthlyPayment": 250000.0}
+    conditions = {
+        "creditTerm": 12,
+        "initialFee": 1029189.0,
+        "creditAmount": 3000000.0,
+        "monthlyPayment": 250000.0,
+    }
 
-    await svc.handle_status(_body(approvedConditions=conditions, comment=None),
-                            authorization_header=_auth())
+    await svc.handle_status(
+        _body(approvedConditions=conditions, comment=None), authorization_header=_auth()
+    )
 
     kwargs = repo.update_application_from_bif.await_args.kwargs
     assert kwargs["approved_params"] == {**conditions, "principal": 3000000.0, "period": 12}
