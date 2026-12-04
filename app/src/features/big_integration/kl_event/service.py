@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi.responses import JSONResponse
 
+from ..error_reasons import Reason
 from ..php_contract import BigIntegrationRequestError
 from ..responses import big_integration_success_response
 
@@ -35,7 +36,9 @@ def _event(value: object) -> KlEvent:
     try:
         return KlEvent(value)
     except ValueError:
-        raise BigIntegrationRequestError(f"Неизвестный event: {value}") from None
+        raise BigIntegrationRequestError(
+            f"Неизвестный event: {value}", reason=_invalid_or_missing(value)
+        ) from None
 
 
 def _placement_guid(value: object) -> str:
@@ -43,7 +46,9 @@ def _placement_guid(value: object) -> str:
         # One spelling in the journal (lower case, with hyphens), whatever form the UUID came in.
         return str(UUID(str(value)))
     except ValueError:
-        raise BigIntegrationRequestError(f"Неверный placementUUID: {value}") from None
+        raise BigIntegrationRequestError(
+            f"Неверный placementUUID: {value}", reason=_invalid_or_missing(value)
+        ) from None
 
 
 def _event_date(value: object) -> datetime | None:
@@ -52,7 +57,15 @@ def _event_date(value: object) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value))
     except ValueError:
-        raise BigIntegrationRequestError(f"Неверный event_date: {value}") from None
+        raise BigIntegrationRequestError(
+            f"Неверный event_date: {value}", reason=Reason.INVALID_FIELD
+        ) from None
     if parsed.tzinfo is None:
-        raise BigIntegrationRequestError(f"event_date без часового пояса: {value}")
+        raise BigIntegrationRequestError(
+            f"event_date без часового пояса: {value}", reason=Reason.INVALID_FIELD
+        )
     return parsed
+
+
+def _invalid_or_missing(value: object) -> Reason:
+    return Reason.FIELD_REQUIRED if value is None or value == "" else Reason.INVALID_FIELD

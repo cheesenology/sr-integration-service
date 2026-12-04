@@ -27,7 +27,10 @@ KL_EVENT_RESPONSES: dict[int | str, dict[str, object]] = {
                 "example": {
                     "data": None,
                     "response": False,
-                    "error": {"message": "Неизвестный event: KL_DELETED"},
+                    "error": {
+                        "message": "Неизвестный event: KL_DELETED",
+                        "reason": "INVALID_FIELD",
+                    },
                 },
             },
         },
@@ -40,7 +43,7 @@ KL_EVENT_RESPONSES: dict[int | str, dict[str, object]] = {
                 "example": {
                     "data": None,
                     "response": False,
-                    "error": {"message": "Текст ошибки"},
+                    "error": {"message": "Текст ошибки", "reason": "INTERNAL_ERROR"},
                 },
             },
         },
