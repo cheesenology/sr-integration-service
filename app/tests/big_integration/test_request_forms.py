@@ -97,16 +97,17 @@ async def test_multipart_has_no_raw_body_as_in_php(client: AsyncClient, db: Fake
 
 @pytest.mark.parametrize(("route", "function"), ROUTES)
 @pytest.mark.parametrize(
-    ("raised", "code", "message"),
+    ("raised", "code", "message", "status_code", "reason"),
     [
-        ("{ФИО не может быть пустым}", "P400", "ФИО не может быть пустым"),
-        ("{P001 Текст}", "P001", "P001 Текст"),
-        ("{P003 Текст}", "P400", "P003 Текст"),
-        ("{P014}", "P014", "P014"),
-        ("{P015}", "P400", "P015"),
+        ("{ФИО не может быть пустым}", "P400", "ФИО не может быть пустым", 400, "FIELD_REQUIRED"),
+        ("{P001 Текст}", "P001", "P001 Текст", 400, "REFUSED"),
+        ("{P014}", "P014", "P014", 400, "REFUSED"),
+        # Not a partner code and not on the list of refusals: a failure on our side.
+        ("{P003 Текст}", "P400", "P003 Текст", 500, "INTERNAL_ERROR"),
+        ("{P015}", "P400", "P015", 500, "INTERNAL_ERROR"),
     ],
 )
-async def test_refusal_is_400_with_the_code_and_rolls_back(
+async def test_refusal_keeps_the_code_and_rolls_back(
     client: AsyncClient,
     db: FakeConnection,
     rollback_tracker: list[Exception],
@@ -115,16 +116,18 @@ async def test_refusal_is_400_with_the_code_and_rolls_back(
     raised: str,
     code: str,
     message: str,
+    status_code: int,
+    reason: str,
 ) -> None:
     db.responses = {function: RaiseError(raised)}
 
     response = await client.post(_url(route), content=b"{}", headers=_auth())
 
-    assert response.status_code == 400
+    assert response.status_code == status_code
     assert response.json() == {
         "data": code,
         "response": False,
-        "error": {"code": 400, "message": message},
+        "error": {"code": status_code, "message": message, "reason": reason},
     }
     assert len(rollback_tracker) == 1
 
@@ -136,7 +139,7 @@ async def test_failure_text_is_answered_and_not_logged(
 
     response = await client.post(_url("bigapp-form"), content=b"{}", headers=_auth())
 
-    assert response.status_code == 400
+    assert response.status_code == 500
     assert response.json()["data"] == "P400"
     assert "тайна" in response.json()["error"]["message"]
     assert "тайна" not in caplog.text
