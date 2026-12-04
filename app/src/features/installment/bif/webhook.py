@@ -192,17 +192,26 @@ class BIFWebhookService:
         )
 
 
+def _positive_number(params: dict[str, Any], *keys: str) -> int | float | None:
+    for key in keys:
+        value = params.get(key)
+        if isinstance(value, int | float) and not isinstance(value, bool) and value > 0:
+            return value
+    return None
+
+
 def approved_params(hook: BIFWebhookPayload) -> dict[str, Any] | None:
-    """approvedConditions as the bank sends them (amount, termMonths, rate, monthlyPayment) and the
-    comment; ``principal`` / ``period`` repeat amount / termMonths for the deal and the loan amount
-    (installment__loan_amount reads ``principal``)."""
+    """approvedConditions as the bank sends them and the comment; ``principal`` / ``period`` repeat
+    the approved amount and term for the deal and the loan amount (installment__loan_amount reads
+    ``principal``). The bank sends creditAmount / creditTerm (the names of its application request);
+    the spec example says amount / termMonths, so both are read."""
     params: dict[str, Any] = dict(hook.approved_conditions or {})
-    amount = params.get("amount")
-    if isinstance(amount, int | float) and not isinstance(amount, bool) and amount > 0:
+    amount = _positive_number(params, "creditAmount", "amount")
+    if amount is not None:
         params["principal"] = amount
-    term = params.get("termMonths")
-    if isinstance(term, int) and not isinstance(term, bool) and term > 0:
-        params["period"] = term
+    term = _positive_number(params, "creditTerm", "termMonths")
+    if term is not None:
+        params["period"] = int(term)
     if hook.comment is not None and hook.comment.strip():
         params["comment"] = hook.comment.strip()
     return params or None
