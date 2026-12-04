@@ -5,6 +5,11 @@ parses these responses: status codes, envelope keys, error texts and JSON value
 types (Decimal → number, datetime → ISO string) must not change. A failing test
 here means a breaking change for BI Group, not a test to update.
 
+Changed once on purpose, by the response-code agreement with BI Group (``docs/tz/ddu-event-timeouts/
+RESPONSE_CODES.md``): an error now carries ``error.reason``; a refusal on the closed list is 400
+instead of 500; ``repair-pack-prices`` gives 400 instead of 403 for an oversized batch and a
+``reason`` for each refused placement. Texts and success bodies are unchanged.
+
 The database is replaced by a fake asyncpg connection, so the whole stack runs:
 auth → router → service → repository → ``call_sp`` → error mapping.
 """
@@ -129,8 +134,9 @@ def _ok(data: Any) -> dict[str, Any]:
     return {"data": data, "response": True, "error": {"message": ""}}
 
 
-def _error(message: str) -> dict[str, Any]:
-    return {"data": None, "response": False, "error": {"message": message}}
+def _error(message: str, reason: str | None = None) -> dict[str, Any]:
+    error = {"message": message} if reason is None else {"message": message, "reason": reason}
+    return {"data": None, "response": False, "error": error}
 
 
 REQUEST_ROW = {
@@ -180,7 +186,7 @@ async def test_body_must_be_a_json_object(client: AsyncClient, body: bytes) -> N
         headers={**_auth(), "Content-Type": "application/json"},
     )
     assert response.status_code == 400
-    assert response.json() == _error("Invalid JSON")
+    assert response.json() == _error("Invalid JSON", "INVALID_JSON")
 
 
 # --- request-create-v3 / request-event-v3 -----------------------------------------
@@ -211,21 +217,21 @@ async def test_request_write_returns_request_row(
 
 
 @pytest.mark.parametrize(
-    ("route", "write_function"),
+    ("route", "write_function", "reason"),
     [
-        ("request-create-v3", "rest.ddu__create_request_v2"),
-        ("request-event-v3", "rest.ddu__request_event_v3"),
+        ("request-create-v3", "rest.ddu__create_request_v2", "FIELD_REQUIRED"),
+        ("request-event-v3", "rest.ddu__request_event_v3", "NO_REQUEST_ID"),
     ],
 )
 async def test_request_write_returns_function_error_text(
-    client: AsyncClient, db: FakeConnection, route: str, write_function: str
+    client: AsyncClient, db: FakeConnection, route: str, write_function: str, reason: str
 ) -> None:
     db.responses = {write_function: RaiseError('{Поле "client_request_id" не заполнено [ДДУ]}')}
 
     response = await client.post(f"/api/big_integration/{route}", json={}, headers=_auth())
 
-    assert response.status_code == 500
-    assert response.json() == _error('Поле "client_request_id" не заполнено [ДДУ]')
+    assert response.status_code == 400
+    assert response.json() == _error('Поле "client_request_id" не заполнено [ДДУ]', reason)
 
 
 async def test_request_write_without_id_is_an_error(
@@ -236,7 +242,7 @@ async def test_request_write_without_id_is_an_error(
     response = await client.post("/api/big_integration/request-event-v3", json={}, headers=_auth())
 
     assert response.status_code == 500
-    assert response.json() == _error("Пустой ответ от rest.ddu__request_event_v3")
+    assert response.json() == _error("Пустой ответ от rest.ddu__request_event_v3", "INTERNAL_ERROR")
 
 
 async def test_request_without_row_returns_null_data(
@@ -266,7 +272,7 @@ PACK_ROW = {
 }
 
 
-def _not_found_row(placement_uuid: str, message: str) -> dict[str, Any]:
+def _not_found_row(placement_uuid: str, message: str, reason: str) -> dict[str, Any]:
     return {
         "placementUUID": placement_uuid,
         "preset_guid": None,
@@ -278,6 +284,7 @@ def _not_found_row(placement_uuid: str, message: str) -> dict[str, Any]:
         "optimal_preset_name": None,
         "status": False,
         "error": message,
+        "reason": reason,
     }
 
 
@@ -315,9 +322,10 @@ async def test_repair_pack_prices_reports_each_placement(
                 "status": True,
                 "error": None,
             },
-            _not_found_row("missing", "Подходящий пакет не найден"),
-            _not_found_row("broken", "Планировка не найдена"),
-            _not_found_row("42", "Подходящий пакет не найден"),
+            _not_found_row("missing", "Подходящий пакет не найден", "PACKAGE_NOT_FOUND"),
+            # A text not on the list of refusals is ours to fix, not the caller's.
+            _not_found_row("broken", "Планировка не найдена", "INTERNAL_ERROR"),
+            _not_found_row("42", "Подходящий пакет не найден", "PACKAGE_NOT_FOUND"),
         ]
     )
 
@@ -343,7 +351,7 @@ async def test_repair_pack_prices_error_does_not_break_next_placements(
 
     assert response.status_code == 200
     data = response.json()["data"]
-    assert data[0] == _not_found_row("missing", "Помещение не найдено")
+    assert data[0] == _not_found_row("missing", "Помещение не найдено", "FLAT_NOT_FOUND")
     assert [(row["placementUUID"], row["status"], row["error"]) for row in data[1:]] == [
         ("found-1", True, None),
         ("found-2", True, None),
@@ -365,7 +373,9 @@ async def test_repair_pack_prices_rejects_non_list(client: AsyncClient) -> None:
         headers=_auth(),
     )
     assert response.status_code == 400
-    assert response.json() == _error('Поле "placementUUIDs" имеет некорректный формат')
+    assert response.json() == _error(
+        'Поле "placementUUIDs" имеет некорректный формат', "INVALID_JSON"
+    )
 
 
 async def test_repair_pack_prices_limits_batch_size(client: AsyncClient) -> None:
@@ -374,8 +384,10 @@ async def test_repair_pack_prices_limits_batch_size(client: AsyncClient) -> None
         json={"placementUUIDs": ["x"] * 10_001},
         headers=_auth(),
     )
-    assert response.status_code == 403
-    assert response.json() == _error('Слишком много элементов в поле "placementUUIDs"')
+    assert response.status_code == 400
+    assert response.json() == _error(
+        'Слишком много элементов в поле "placementUUIDs"', "TOO_MANY_ITEMS"
+    )
 
 
 # --- ddu-flat-info-multiple -------------------------------------------------------
@@ -411,7 +423,7 @@ async def test_flat_info_multiple_requires_guids(client: AsyncClient, body: dict
         "/api/big_integration/ddu-flat-info-multiple", json=body, headers=_auth()
     )
     assert response.status_code == 400
-    assert response.json() == _error('Поле "flat_guids" не заполнено')
+    assert response.json() == _error('Поле "flat_guids" не заполнено', "FIELD_REQUIRED")
 
 
 async def test_flat_info_multiple_returns_function_error(
@@ -426,7 +438,7 @@ async def test_flat_info_multiple_returns_function_error(
     )
 
     assert response.status_code == 500
-    assert response.json() == _error("Ошибка выборки")
+    assert response.json() == _error("Ошибка выборки", "INTERNAL_ERROR")
 
 
 # --- ddu-resident-agreement-status ------------------------------------------------
@@ -462,4 +474,4 @@ async def test_resident_agreement_status_returns_function_error(
     )
 
     assert response.status_code == 500
-    assert response.json() == _error("Жилец не найден")
+    assert response.json() == _error("Жилец не найден", "INTERNAL_ERROR")
