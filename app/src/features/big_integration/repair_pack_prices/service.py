@@ -3,7 +3,9 @@ from typing import TYPE_CHECKING
 from fastapi import status
 from fastapi.responses import JSONResponse
 
+from ..error_reasons import Reason, Route, classify_database_error
 from ..errors import BigIntegrationDatabaseError
+from ..failed_calls import log_failed_call
 from ..responses import big_integration_error_response, big_integration_success_response
 
 if TYPE_CHECKING:
@@ -25,11 +27,13 @@ class RepairPackPricesService:
             return big_integration_error_response(
                 'Поле "placementUUIDs" имеет некорректный формат',
                 status_code=status.HTTP_400_BAD_REQUEST,
+                reason=Reason.INVALID_JSON,
             )
         if len(placement_uuids_raw) > _MAX_PLACEMENT_UUIDS:
             return big_integration_error_response(
                 'Слишком много элементов в поле "placementUUIDs"',
-                status_code=status.HTTP_403_FORBIDDEN,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                reason=Reason.TOO_MANY_ITEMS,
             )
 
         results: list[dict[str, object]] = []
@@ -38,8 +42,17 @@ class RepairPackPricesService:
             try:
                 row = await self.repository.ddu_repair_pack_info_get(placement_uuid)
             except BigIntegrationDatabaseError as exc:
+                outcome = classify_database_error(exc, Route.REPAIR_PACK_PRICES)
+                if not outcome.is_refusal:
+                    log_failed_call(
+                        Route.REPAIR_PACK_PRICES, outcome, exc, {"placementUUID": placement_uuid}
+                    )
                 results.append(
-                    _error_response_row(placement_uuid=placement_uuid, message=exc.message),
+                    _error_response_row(
+                        placement_uuid=placement_uuid,
+                        message=exc.message,
+                        reason=outcome.reason,
+                    ),
                 )
                 continue
 
@@ -48,6 +61,7 @@ class RepairPackPricesService:
                     _error_response_row(
                         placement_uuid=placement_uuid,
                         message=_NOT_FOUND_ERROR,
+                        reason=Reason.PACKAGE_NOT_FOUND,
                     ),
                 )
                 continue
@@ -64,7 +78,7 @@ class RepairPackPricesService:
         return big_integration_success_response(results)
 
 
-def _error_response_row(placement_uuid: str, message: str) -> dict[str, object]:
+def _error_response_row(placement_uuid: str, message: str, reason: Reason) -> dict[str, object]:
     return {
         "placementUUID": placement_uuid,
         "preset_guid": None,
@@ -76,4 +90,5 @@ def _error_response_row(placement_uuid: str, message: str) -> dict[str, object]:
         "optimal_preset_name": None,
         "status": False,
         "error": message,
+        "reason": reason,
     }

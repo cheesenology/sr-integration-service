@@ -62,8 +62,9 @@ def _ok(data: Any) -> dict[str, Any]:
     return {"data": data, "response": True, "error": {"message": ""}}
 
 
-def _error(message: str) -> dict[str, Any]:
-    return {"data": None, "response": False, "error": {"message": message}}
+def _error(message: str, reason: str | None = None) -> dict[str, Any]:
+    error = {"message": message} if reason is None else {"message": message, "reason": reason}
+    return {"data": None, "response": False, "error": error}
 
 
 def _url(route: str) -> str:

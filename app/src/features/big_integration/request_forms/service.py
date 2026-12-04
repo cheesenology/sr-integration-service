@@ -17,8 +17,9 @@ from src.php_compat.json_codec import (
     php_json_encode_pretty,
     php_json_encode_unescaped,
 )
-from src.php_compat.pdo_errors import php_error_state, php_refusal_log_level
+from src.php_compat.pdo_errors import php_error_state
 
+from ..error_reasons import Route, classify_database_error
 from ..errors import BigIntegrationDatabaseError
 from ..php_contract import PhpResponseJsonError, php_bi_error_code, php_response_json_success
 
@@ -53,13 +54,20 @@ async def _create_lead(
     try:
         value = await create(_function_text(php_json_decode(raw_body)))
     except BigIntegrationDatabaseError as exc:
+        outcome = classify_database_error(exc, Route.REQUEST_FORMS)
         logger.log(
-            php_refusal_log_level(exc.message),
-            "{route}: refused, state {state}",
+            "INFO" if outcome.is_refusal else "ERROR",
+            "{route}: refused, state {state}, reason {reason}",
             route=route,
             state=php_error_state(exc),
+            reason=outcome.reason,
         )
-        raise PhpResponseJsonError(exc.message, data=php_bi_error_code(exc.message)) from exc
+        raise PhpResponseJsonError(
+            exc.message,
+            data=php_bi_error_code(exc.message),
+            status_code=outcome.status_code,
+            reason=outcome.reason,
+        ) from exc
     return php_response_json_success(value)
 
 

@@ -1,9 +1,14 @@
 """Scalar examples of the routes moved from PHP. Shapes are the real PHP responses."""
 
+_ENVELOPE_REFUSAL = {
+    "data": None,
+    "response": False,
+    "error": {"message": "Нет привязанной планировки", "reason": "NO_PLANIROVKA"},
+}
 _ENVELOPE_ERROR = {
     "data": None,
     "response": False,
-    "error": {"message": "Текст ошибки из функции БД"},
+    "error": {"message": "Текст ошибки из функции БД", "reason": "INTERNAL_ERROR"},
 }
 
 
@@ -21,8 +26,12 @@ def _responses(data: object) -> dict[int | str, dict[str, object]]:
                 },
             },
         },
+        400: {
+            "description": "Отказ из списка или ошибка запроса, причина в error.reason. BI не повторяет",
+            "content": {"application/json": {"example": _ENVELOPE_REFUSAL}},
+        },
         500: {
-            "description": "Ошибка функции БД",
+            "description": "Ошибка на нашей стороне, BI повторяет",
             "content": {"application/json": {"example": _ENVELOPE_ERROR}},
         },
     }

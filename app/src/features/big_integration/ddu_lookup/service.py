@@ -7,6 +7,7 @@ from src.php_compat.pdo_errors import php_pdo_error_text
 from src.php_compat.pdo_values import libpq_c_string
 from src.php_compat.text import zero_to_null
 
+from ..error_reasons import Reason
 from ..php_contract import BigIntegrationRequestError, php_success_response
 
 if TYPE_CHECKING:
@@ -77,5 +78,6 @@ def _client_request_id(value: str) -> int | None:
 def _cast_error(sqlstate: str, state_name: str, text: str) -> BigIntegrationRequestError:
     return BigIntegrationRequestError(
         php_pdo_error_text(sqlstate, state_name, text),
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        status_code=status.HTTP_400_BAD_REQUEST,
+        reason=Reason.INVALID_FIELD,
     )
