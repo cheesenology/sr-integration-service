@@ -4,8 +4,10 @@ from fastapi import Depends
 
 from src.config import app_config
 from src.database.deps import DatabaseConnectionDep
+from src.shared.cron_run import CronRepository, run_connection_dep
 
 from .bif.client import BIFClient
+from .bif.contract import BIFContractService
 from .bif.service import BIFService
 from .bif.webhook import BIFWebhookService
 from .ff.client import FFClient
@@ -30,6 +32,18 @@ def get_bif_service(connection: DatabaseConnectionDep) -> BIFService:
     )
 
 
+_BIFContractRunConnection = run_connection_dep("BIF contracts")
+
+
+def get_bif_contract_service(connection: _BIFContractRunConnection) -> BIFContractService:
+    return BIFContractService(
+        repository=InstallmentRepository(connection=connection),
+        run=CronRepository(connection=connection),
+        client=BIFClient(),
+        app_env=app_config.env,
+    )
+
+
 def get_bif_webhook_service(connection: DatabaseConnectionDep) -> BIFWebhookService:
     return BIFWebhookService(repository=InstallmentRepository(connection=connection))
 
@@ -40,5 +54,6 @@ def get_oa_service(connection: DatabaseConnectionDep) -> InstallmentOAService:
 
 FFServiceDep = Annotated[FFService, Depends(get_ff_service)]
 BIFServiceDep = Annotated[BIFService, Depends(get_bif_service)]
+BIFContractServiceDep = Annotated[BIFContractService, Depends(get_bif_contract_service)]
 BIFWebhookServiceDep = Annotated[BIFWebhookService, Depends(get_bif_webhook_service)]
 InstallmentOAServiceDep = Annotated[InstallmentOAService, Depends(get_oa_service)]

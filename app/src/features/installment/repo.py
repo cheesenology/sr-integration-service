@@ -72,6 +72,15 @@ class DealForApply:
 
 
 @dataclass(slots=True, frozen=True)
+class BIFContractToSend:
+    """installment__bif_contracts_to_send: ``payload`` is the bank's body as is, empty fields None."""
+
+    application_id: int
+    client_request_id: int
+    payload: dict[str, Any]
+
+
+@dataclass(slots=True, frozen=True)
 class AllowedBank:
     bank_id: int
     provider_product_id: str | None
@@ -768,5 +777,45 @@ class InstallmentRepository(BaseRepository):
                 await self.call_sp(
                     "public.installment__oa_stats", json.dumps(filters), module_code="MYSPACE"
                 )
+            )
+        )
+
+    # --- BI Finance: our contract with the client ------------------------------------
+
+    async def list_bif_contracts_to_send(self, *, limit: int) -> list[BIFContractToSend]:
+        rows = await self.call_sp(
+            "public.installment__bif_contracts_to_send",
+            limit,
+            cursor=True,
+            module_code="MYSPACE",
+        )
+        return [
+            BIFContractToSend(
+                application_id=int(row["application_id"]),
+                client_request_id=int(row["client_request_id"]),
+                payload=self._json_result(row["payload"]),
+            )
+            for row in rows
+        ]
+
+    async def mark_bif_contract_sent(self, *, application_id: int, payload: dict[str, Any]) -> None:
+        scalar_from_sp_rows(
+            await self.call_sp(
+                "public.installment__bif_contract_mark_sent",
+                json.dumps({"application_id": application_id, "payload": payload}),
+                module_code="MYSPACE",
+            )
+        )
+
+    async def mark_bif_contract_skipped(
+        self, *, application_id: int, payload: dict[str, Any], reason: str
+    ) -> None:
+        scalar_from_sp_rows(
+            await self.call_sp(
+                "public.installment__bif_contract_mark_skipped",
+                json.dumps(
+                    {"application_id": application_id, "payload": payload, "reason": reason}
+                ),
+                module_code="MYSPACE",
             )
         )

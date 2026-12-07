@@ -33,6 +33,7 @@ from .order import (
     deal_repair_address,
     deal_seller,
 )
+from .provider import require_bif_provider
 from .terms import (
     BIFProduct,
     LoanTerms,
@@ -445,19 +446,7 @@ class BIFService:
         return application
 
     async def _require_provider(self) -> InstallmentProvider:
-        provider = await self.repository.get_provider_by_code(ProviderCode.BIF)
-        if provider is None:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Провайдер BI Finance не настроен или выключен.",
-            )
-        # The client secret and the borrower's IIN travel to this address.
-        if self.app_env == "prod" and not provider.base_url.startswith("https://"):
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="BI Finance: на бою адрес шлюза — только https.",
-            )
-        return provider
+        return await require_bif_provider(self.repository, self.app_env)
 
     async def _require_webhook_credentials(self) -> None:
         # Without our hook login the bank cannot report statuses: do not send applications.

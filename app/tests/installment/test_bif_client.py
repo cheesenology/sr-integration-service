@@ -59,6 +59,39 @@ async def test_order_goes_with_bearer_token(gateway):
 
 
 @pytest.mark.asyncio
+async def test_contract_goes_with_bearer_token(gateway):
+    gateway["handler"] = lambda request: httpx.Response(
+        200, json={"code": "SUCCESS", "appId": "549", "message": "Договор принят"}
+    )
+    payload = {
+        "appId": "549",
+        "contractNumber": "SR-2026/123",
+        "contractDate": "2026-12-04",
+        "packageName": "Стандарт",
+    }
+
+    answer = await BIFClient().send_contract(BASE, "tok", payload, timeout_seconds=5)
+
+    assert answer["code"] == "SUCCESS"
+    request = gateway["requests"][0]
+    assert request.method == "POST"
+    assert request.url == f"{BASE}/api/callbacks/smart-remont/contracts"
+    assert request.headers["Authorization"] == "Bearer tok"
+    assert json.loads(request.content) == payload
+
+
+@pytest.mark.asyncio
+async def test_contract_not_found_is_not_a_maybe_sent(gateway):
+    gateway["handler"] = lambda request: httpx.Response(404, json={"message": "Заявка не найдена"})
+
+    with pytest.raises(BIFClientError) as exc:
+        await BIFClient().send_contract(BASE, "tok", {"appId": "1"}, timeout_seconds=5)
+
+    assert (exc.value.status_code, exc.value.maybe_sent) == (404, False)
+    assert exc.value.message == "Заявка не найдена"
+
+
+@pytest.mark.asyncio
 async def test_error_keeps_bank_message(gateway):
     body = {
         "status": 400,

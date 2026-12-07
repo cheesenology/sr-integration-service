@@ -169,6 +169,7 @@ app/
 |---|---|---|
 | Рассрочка Freedom: сверка заявок с банком — статусы без хука, запись выданных в сделку, закрытие неотправленных, итог возвратов | каждые 10 минут | `cronrun__every_10_minutes` → `cron__installment_reconcile()` → `GET /api/v1/installment/ff/reconcile` (Basic из `integration_credential_tab`, провайдер FF, `env = sr_reconcile_cron`). SQL: `../myspace/sql/bi-finance-installment/04_reconcile_cron.sql` |
 | Рассрочка BI Finance: заявки без итога банка через 3 рабочих дня → EXPIRED | каждые 10 минут | `cronrun__every_10_minutes` → `cron__installment_expire()` → функция БД `installment__applications_expire` напрямую, без http (ручной запуск — `POST /api/v1/installment/ff/expire`). SQL: `../myspace/sql/bi-finance-installment/05_expire_cron.sql` |
+| Рассрочка BI Finance: номер и дата нашего договора и пакет — в заявку банка, когда сделка в «Договор заключён» (одно тело — один раз; 400/404 и пустое поле не повторяются до изменения данных) | каждые 10 минут | `cronrun__every_10_minutes` → `cron__installment_bif_contracts()` → `POST /api/v1/installment/ff/bif/contracts/sync?limit=20` (Basic та же, что у сверки FF). Код — `features/installment/bif/contract.py`. SQL: `../myspace/sql/bi-finance-installment/09_bif_contract_callback.sql` |
 
 ## Технический долг
 
