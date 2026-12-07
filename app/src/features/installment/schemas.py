@@ -225,7 +225,10 @@ class CreateBIFApplicationRequest(BaseSchema):
             "Не нужен: взнос = сумма договора − займ. Если прислан и не совпадает с расчётом — 400"
         ),
     )
-    payment_day: int = Field(ge=1, le=20, description="День платежа, 1–20")
+    payment_day: int | None = Field(
+        default=None,
+        description=("Не нужен: день платежа назначает BI Finance; присланный не учитывается"),
+    )
     created_by: int = Field(description="employee_id менеджера")
 
 
@@ -312,7 +315,7 @@ class InstallmentApplicationResponse(BaseSchema):
     )
     refund_comment: str | None = Field(default=None, description="MANUAL: комментарий сотрудника")
     initial_fee: Decimal | None = Field(default=None, description="BIF: первоначальный взнос")
-    payment_day: int | None = Field(default=None, description="BIF: день платежа, 1–20")
+    payment_day: int | None = Field(default=None, description="BIF: день платежа (старые заявки)")
     expires_at: datetime | None = Field(
         default=None, description="BIF: без итога банка к этому моменту заявка станет EXPIRED"
     )

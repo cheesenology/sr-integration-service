@@ -51,7 +51,7 @@ async def test_create_sends_order_with_order_id_and_stores_app_id():
     insert = svc.repository.insert_application.await_args.kwargs
     assert insert["product_id"] == "bezzalogovyy-kredit"
     assert insert["mobile_phone"] == "77010000000"
-    assert insert["payment_day"] == 10
+    assert "payment_day" not in insert
     assert insert["expires_at"] is not None
 
     payload = svc.client.create_order.await_args.args[2]
@@ -74,7 +74,6 @@ async def test_create_sends_order_with_order_id_and_stores_app_id():
             "initialFee": 0,
             "creditTerm": 12,
             "repaymentType": "0",
-            "paymentDate": "10",
         },
         "repairAddress": {
             "addressKaz": "",

@@ -212,7 +212,6 @@ class BIFService:
                 application.principal == Decimal(terms.credit_amount)
                 and application.period == terms.period
                 and (application.initial_fee or Decimal(0)) == terms.initial_fee
-                and application.payment_day == request.payment_day
             )
             borrower = await self.repository.get_application_borrower(application.id)
             same_borrower = borrower is not None and (
@@ -236,8 +235,7 @@ class BIFService:
                         f"По сделке есть заявка BI Finance № {application.id} без ответа банка. "
                         "Повторно её можно отправить только на тех же условиях "
                         f"({application.principal:.0f} ₸, {application.period} мес., "
-                        f"взнос {application.initial_fee or 0:.0f} ₸, "
-                        f"день платежа {application.payment_day})."
+                        f"взнос {application.initial_fee or 0:.0f} ₸)."
                     ),
                 )
             return Order(
@@ -246,7 +244,6 @@ class BIFService:
                 principal=terms.credit_amount,
                 period=terms.period,
                 initial_fee=terms.initial_fee,
-                payment_day=request.payment_day,
                 object_cost=terms.contract_total,
             )
         return None
@@ -277,7 +274,6 @@ class BIFService:
                 mobile_phone=phone,
                 status=ApplicationStatus.NEW,
                 initial_fee=terms.initial_fee,
-                payment_day=request.payment_day,
                 expires_at=expires_at,
             )
         )
@@ -287,7 +283,6 @@ class BIFService:
             principal=terms.credit_amount,
             period=terms.period,
             initial_fee=terms.initial_fee,
-            payment_day=request.payment_day,
             object_cost=terms.contract_total,
         )
 
