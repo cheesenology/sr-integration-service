@@ -15,8 +15,14 @@ from src.routers import api_prefix_config
 from .auth import InstallmentBasicAuthDep
 from .bif.webhook import BIFApplicationNotFoundError
 from .constants import ProviderCode
-from .deps import BIFServiceDep, BIFWebhookServiceDep, InstallmentOAServiceDep
+from .deps import (
+    BIFContractServiceDep,
+    BIFServiceDep,
+    BIFWebhookServiceDep,
+    InstallmentOAServiceDep,
+)
 from .schemas import (
+    BIFContractSyncResponse,
     BIFLoanTermsResponse,
     BIFWebhookNotFound,
     BIFWebhookPayload,
@@ -136,6 +142,30 @@ async def expire_applications(
     limit: Annotated[int, Query(ge=1, le=1000)] = 500,
 ) -> ExpireResponse:
     return await bif_service.expire_applications(limit=limit)
+
+
+@router.post(
+    "/bif/contracts/sync",
+    response_model=BIFContractSyncResponse,
+    summary="Отправить в BI Finance данные заключённых договоров (cron)",
+    description=(
+        "Крон базы раз в 10 минут (`cron__installment_bif_contracts` в `cronrun__every_10_minutes`). "
+        "Заявки BIF с номером банка в статусе APPROVED / ISSUED, у сделки «Договор заключён» "
+        "(`installment__bif_contracts_to_send`): номер и дата договора и пакет уходят в BI Finance "
+        "`POST /api/callbacks/smart-remont/contracts`. Одно тело — один раз: принятое "
+        "(`installment__bif_contract_mark_sent`), отказ банка 400/404 и пустое поле "
+        "(`installment__bif_contract_mark_skipped`) не повторяются, пока данные не изменятся; "
+        "сбой шлюза — повтор в следующий запуск. Журнал: CONTRACT_SENT, CONTRACT_SEND_FAILED, "
+        "CONTRACT_DATA_MISSING. Идущий запуск — следующий отвечает нулями."
+    ),
+    include_in_schema=False,
+)
+async def sync_bif_contracts(
+    _: InstallmentBasicAuthDep,
+    contract_service: BIFContractServiceDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 20,
+) -> BIFContractSyncResponse:
+    return await contract_service.sync_contracts(limit=limit)
 
 
 @router.get(

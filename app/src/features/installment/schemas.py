@@ -491,6 +491,16 @@ class ExpireResponse(BaseSchema):
     ids: list[int]
 
 
+class BIFContractSyncResponse(BaseSchema):
+    checked: int = Field(description="Сколько заявок с новыми данными договора взято")
+    sent: int = Field(description="Сколько договоров BI Finance принял")
+    failed: int = Field(
+        description="Сколько не отправлено: отказ банка 400/404 (не повторяется до изменения "
+        "данных) или сбой банка (повтор в следующий запуск)"
+    )
+    skipped: int = Field(description="Сколько не отправлено из-за пустого поля договора")
+
+
 class BIFWebhookPayload(BaseSchema):
     """Тело статуса BI Finance (ТЗ, раздел 4). Ключи — как присылает банк."""
 
