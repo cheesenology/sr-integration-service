@@ -147,7 +147,7 @@ async def list_applications(
         "только сумму займа `principal`; срок — из каталога BIF (12 мес.), взнос = сумма договора "
         "(`installment__client_request_get_for_apply`) − займ. Займ больше суммы договора или "
         "лимита BI Finance, сумма договора 0, присланный `initial_fee` не равен расчёту — 400. "
-        "Дальше та же функция БД (день платежа, срок ожидания 3 рабочих дня) и BI Finance "
+        "Дальше та же функция БД (срок ожидания 3 рабочих дня; день платежа назначает банк) и BI Finance "
         "`/api/callbacks/mortgage/orders` с orderId `SR-<id>`; `uuid` в ответе — appId банка, "
         "ссылки нет; в ответе `contract_total`, `credit_amount`, `initial_fee`, `top_up`, `period`. Отказ BI Finance — его `message` в `detail`. 504 — банк не ответил: повторный "
         "вызов с теми же условиями отправит ту же заявку с тем же orderId. "

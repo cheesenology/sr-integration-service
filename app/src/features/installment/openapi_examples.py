@@ -281,7 +281,6 @@ BIF_CREATE_APPLICATION_REQUEST = {
     "iin": "900101300123",
     "mobile_phone": "+77010000000",
     "principal": 1000000,
-    "payment_day": 10,
     "created_by": 42,
 }
 
