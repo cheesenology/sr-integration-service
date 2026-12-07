@@ -20,7 +20,6 @@ class Order:
     principal: int
     period: int
     initial_fee: Decimal
-    payment_day: int
     object_cost: Decimal
 
 
@@ -99,7 +98,6 @@ def build_order_payload(
                 "initialFee": _amount(order.initial_fee),
                 "creditTerm": order.period,
                 "repaymentType": str(provider.config.get("repayment_type", "0")),
-                "paymentDate": str(order.payment_day),
             },
             # No Kazakh address in our data (08_bif_order_seller_bik_address.sql).
             "repairAddress": {"addressKaz": "", "addressRu": repair_address},
