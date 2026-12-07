@@ -34,3 +34,19 @@ class InstallmentSource(StrEnum):
     INSTALLMENT = "INSTALLMENT"
     FF = "FF"
     BIF = "BIF"
+
+
+class BIFContractEvent(StrEnum):
+    """installment_event_log_tab.event_type of sending our contract to BI Finance."""
+
+    SENT = "CONTRACT_SENT"
+    SEND_FAILED = "CONTRACT_SEND_FAILED"
+    DATA_MISSING = "CONTRACT_DATA_MISSING"
+
+
+class BIFContractSkipReason(StrEnum):
+    """installment_application_tab.contract_skip_reason: why this payload does not go again until
+    the data changes."""
+
+    REJECTED = "REJECTED"
+    DATA_MISSING = "DATA_MISSING"

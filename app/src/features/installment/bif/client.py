@@ -1,4 +1,5 @@
-"""BI Finance gateway: token, token refresh and «беззалоговый кредит» order (ТЗ, разделы 2, 3, 5).
+"""BI Finance gateway: token, token refresh, «беззалоговый кредит» order (ТЗ, разделы 2, 3, 5)
+and our contract with the client.
 
 No database here. Request bodies are not logged: they carry the borrower's IIN and phone and the
 client secret.
@@ -78,6 +79,19 @@ class BIFClient:
         return await self._post(
             base_url,
             "/api/callbacks/mortgage/orders",
+            payload,
+            timeout_seconds=timeout_seconds,
+            access_token=access_token,
+        )
+
+    async def send_contract(
+        self, base_url: str, access_token: str, payload: dict[str, Any], *, timeout_seconds: float
+    ) -> dict[str, Any]:
+        """Our contract with the client for the bank's application ``appId``. A repeat for the
+        same appId overwrites what the bank holds."""
+        return await self._post(
+            base_url,
+            "/api/callbacks/smart-remont/contracts",
             payload,
             timeout_seconds=timeout_seconds,
             access_token=access_token,
