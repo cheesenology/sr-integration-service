@@ -97,7 +97,8 @@ def build_order_payload(
                 "creditAmount": order.principal,
                 "initialFee": _amount(order.initial_fee),
                 "creditTerm": order.period,
-                "repaymentType": str(provider.config.get("repayment_type", "0")),
+                # "1" — equal principal shares (differentiated); the bank asked for it always (09.12.2026).
+                "repaymentType": str(provider.config.get("repayment_type", "1")),
             },
             # No Kazakh address in our data (08_bif_order_seller_bik_address.sql).
             "repairAddress": {"addressKaz": "", "addressRu": repair_address},

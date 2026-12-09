@@ -53,7 +53,7 @@ async def test_initial_fee_is_contract_total_minus_loan_and_term_is_12():
     assert loan["creditAmount"] == 1000000
     assert loan["initialFee"] == 4000000
     assert loan["creditTerm"] == 12
-    assert loan["repaymentType"] == "0"
+    assert loan["repaymentType"] == "1"
     insert = repo.insert_application.await_args.kwargs
     assert insert["principal"] == Decimal(1000000)
     assert insert["initial_fee"] == Decimal(4000000)
@@ -66,11 +66,10 @@ async def test_initial_fee_is_contract_total_minus_loan_and_term_is_12():
 
 
 @pytest.mark.asyncio
-async def test_repayment_type_comes_from_the_config():
+async def test_repayment_type_without_config_is_equal_principal_shares():
     repo = _repo_with_contract(Decimal(5000000))
-    repo.get_provider_by_code = AsyncMock(
-        return_value=replace(PROVIDER, config={**PROVIDER.config, "repayment_type": "1"})
-    )
+    config = {k: v for k, v in PROVIDER.config.items() if k != "repayment_type"}
+    repo.get_provider_by_code = AsyncMock(return_value=replace(PROVIDER, config=config))
     svc = _service(repo)
 
     await svc.create_application(bif_request())
