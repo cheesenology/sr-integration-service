@@ -10,12 +10,12 @@ from fastapi import HTTPException
 
 from src.exceptions import StoredProcedureError
 from src.features.installment.ff.client import FFClient, FFClientError
-from src.features.installment.ff.repo import (
-    FFProvider,
-    FFWebhookApplication,
-    FFWebhookCredential,
-)
 from src.features.installment.ff.service import FFService
+from src.features.installment.repo import (
+    InstallmentProvider,
+    WebhookApplication,
+    WebhookCredential,
+)
 from src.features.installment.schemas import (
     CreateInstallmentApplicationRequest,
     CreateInstallmentRefundRequest,
@@ -23,7 +23,7 @@ from src.features.installment.schemas import (
     InstallmentApplicationResponse,
 )
 
-_PROVIDER = FFProvider(
+_PROVIDER = InstallmentProvider(
     id=7,
     code="FF",
     base_url="https://ff.example",
@@ -75,7 +75,7 @@ def _service() -> FFService:
     repo = MagicMock()
     repo.get_provider_by_code = AsyncMock(return_value=_PROVIDER)
     repo.get_provider_webhook_credentials = AsyncMock(
-        return_value=FFWebhookCredential(username="hook", password_hash="x")
+        return_value=WebhookCredential(username="hook", password_hash="x")
     )
     repo.get_deal_client_request_state = AsyncMock(
         return_value={"status_code": "CONFIRM", "crm_deal_id": 1}
@@ -230,8 +230,8 @@ def _hook(**overrides) -> dict:
     return payload
 
 
-def _found(status: str = "APPROVED", approved_params: dict | None = None) -> FFWebhookApplication:
-    return FFWebhookApplication(id=101, status=status, approved_params=approved_params)
+def _found(status: str = "APPROVED", approved_params: dict | None = None) -> WebhookApplication:
+    return WebhookApplication(id=101, status=status, approved_params=approved_params)
 
 
 @pytest.mark.asyncio
@@ -256,6 +256,35 @@ async def test_webhook_keeps_borrower_and_contract():
     assert "alternative_reason" not in params
     assert kwargs["credit_contract"] == "FCT26-200000-6001678"
     svc.ff_repository.apply_application_to_deal.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_webhook_issued_refused_by_deal_rolls_back_only_the_apply():
+    """A paid deal refuses the credit: only the savepoint rolls back, ISSUED stays (03.12.2026)."""
+    svc = _service()
+    svc.ff_repository.get_application_by_reference_or_uuid = AsyncMock(return_value=_found())
+    svc.ff_repository.get_application_by_id = AsyncMock(
+        side_effect=[
+            _application(),
+            _application(status="ISSUED", client_request_credit_detail_id=None),
+        ]
+    )
+    savepoint = MagicMock()
+    savepoint.__aenter__ = AsyncMock()
+    savepoint.__aexit__ = AsyncMock(return_value=False)
+    svc.ff_repository.savepoint = MagicMock(return_value=savepoint)
+    svc.ff_repository.apply_application_to_deal = AsyncMock(
+        side_effect=RuntimeError("Можно делать менять рассрочку только в статусе Принято")
+    )
+
+    ack = await svc.handle_webhook(_hook(), authorization_header="Basic x")
+
+    assert ack.ok is True
+    assert svc.ff_repository.update_application_from_webhook.await_args.kwargs["status"] == "ISSUED"
+    savepoint.__aenter__.assert_awaited_once()
+    exc_type = savepoint.__aexit__.await_args.args[0]
+    assert exc_type is RuntimeError
+    assert "AUTO_APPLY_FAILED" in _events(svc)
 
 
 @pytest.mark.asyncio
