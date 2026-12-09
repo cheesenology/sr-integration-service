@@ -32,7 +32,7 @@ PROVIDER = InstallmentProvider(
     config={
         "product_code": "bezzalogovyy-kredit",
         "dealer_id": "111111111111",
-        "repayment_type": "0",
+        "repayment_type": "1",
         "scheme_def_payment": "0",
         "is_deferred_principal": False,
         "expire_working_days": 3,

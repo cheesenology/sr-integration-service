@@ -73,7 +73,7 @@ async def test_create_sends_order_with_order_id_and_stores_app_id():
             "creditAmount": 1000000,
             "initialFee": 0,
             "creditTerm": 12,
-            "repaymentType": "0",
+            "repaymentType": "1",
         },
         "repairAddress": {
             "addressKaz": "",
