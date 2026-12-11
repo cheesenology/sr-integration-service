@@ -10,6 +10,7 @@ from src.php_compat.pdo_errors import php_clean_error
 from src.php_compat.pdo_values import pdo_bound_text
 from src.php_compat.text import php_string
 
+from ..error_reasons import Reason, Route, classify_database_error, refusal
 from ..errors import BigIntegrationDatabaseError
 from ..php_contract import PhpResponseJsonError, php_bi_error_code, php_response_json_success
 
@@ -27,8 +28,19 @@ class GetConstructivesService:
                 _bound_application_id(php_json_decode(raw_body)),
             )
         except BigIntegrationDatabaseError as exc:
-            logger.info("get-constructives: refused by the database")
-            raise PhpResponseJsonError(exc.message, data=php_bi_error_code(exc.message)) from exc
+            outcome = classify_database_error(exc, Route.GET_CONSTRUCTIVES)
+            logger.log(
+                "INFO" if outcome.is_refusal else "ERROR",
+                "get-constructives: {status_code} {reason}",
+                status_code=outcome.status_code,
+                reason=outcome.reason,
+            )
+            raise PhpResponseJsonError(
+                exc.message,
+                data=php_bi_error_code(exc.message),
+                status_code=outcome.status_code,
+                reason=outcome.reason,
+            ) from exc
         return php_response_json_success(
             None if value is None else php_json_decode_objects(str(value)),
         )
@@ -52,4 +64,7 @@ def _application_id(payload: object) -> object | None:
 
 
 def _invalid_encoding(pdo_message: str) -> BigIntegrationDatabaseError:
-    return BigIntegrationDatabaseError(php_clean_error(pdo_message))
+    return BigIntegrationDatabaseError(
+        php_clean_error(pdo_message),
+        outcome=refusal(Reason.INVALID_JSON),
+    )

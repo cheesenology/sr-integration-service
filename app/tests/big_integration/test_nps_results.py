@@ -53,8 +53,9 @@ def _auth(password: str | None = None) -> dict[str, str]:
     return {"Authorization": f"Basic {token}"}
 
 
-def _error(message: str) -> dict[str, Any]:
-    return {"data": None, "response": False, "error": {"message": message}}
+def _error(message: str, reason: str | None = None) -> dict[str, Any]:
+    error = {"message": message} if reason is None else {"message": message, "reason": reason}
+    return {"data": None, "response": False, "error": error}
 
 
 async def test_requires_basic_auth(client: AsyncClient, repository: AsyncMock) -> None:
@@ -120,7 +121,7 @@ async def test_bad_period_is_rejected_before_the_database(
     response = await client.get(URL, params=params, headers=_auth())
 
     assert response.status_code == 400
-    assert response.json() == _error(message)
+    assert response.json() == _error(message, "INVALID_FIELD")
     repository.bi_nps_results.assert_not_called()
 
 

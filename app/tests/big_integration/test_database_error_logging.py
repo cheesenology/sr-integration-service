@@ -29,12 +29,26 @@ async def test_refusal_of_a_function_is_logged_at_info(
     db: FakeConnection,
     log_levels: list[str],
 ) -> None:
+    db.responses = {FUNCTION: RaiseError("{Заявка в статусе отказано}")}
+
+    response = await client.get(URL, headers=_auth())
+
+    assert response.status_code == 400
+    assert log_levels == ["INFO"]
+
+
+async def test_raised_text_not_on_the_list_is_logged_at_error(
+    client: AsyncClient,
+    db: FakeConnection,
+    log_levels: list[str],
+) -> None:
+    """The level follows the answer: a 500 is an error even when the function raised it."""
     db.responses = {FUNCTION: RaiseError("{Заявка не найдена}")}
 
     response = await client.get(URL, headers=_auth())
 
     assert response.status_code == 500
-    assert log_levels == ["INFO"]
+    assert log_levels == ["ERROR"]
 
 
 async def test_unhandled_database_error_is_logged_at_error(
@@ -84,7 +98,7 @@ async def test_big_notify_client_logs_the_state_and_not_the_text(
         "/api/big_integration/big-notify-client", content=b"{}", headers=_auth()
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 500
     assert "77001234567" in response.text
     logged = "".join(log_lines)
     assert "77001234567" not in logged

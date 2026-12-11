@@ -6,7 +6,15 @@ from zoneinfo import ZoneInfo
 from fastapi import status
 from fastapi.responses import JSONResponse
 
-from ..responses import big_integration_error_response, big_integration_success_response
+from src.exceptions.infra import StoredProcedureError
+
+from ..error_reasons import Reason, Route, classify_database_error
+from ..failed_calls import log_failed_call
+from ..responses import (
+    big_integration_error_response,
+    big_integration_outcome_response,
+    big_integration_success_response,
+)
 
 if TYPE_CHECKING:
     from src.repository.base import SpRow
@@ -44,7 +52,14 @@ class NpsResultsService:
             if (period_to - period_from).days >= MAX_PERIOD_DAYS:
                 return _bad_request(f"Период не может быть больше {MAX_PERIOD_DAYS} дней")
 
-        rows = await self.repository.bi_nps_results(period_from, period_to)
+        try:
+            rows = await self.repository.bi_nps_results(period_from, period_to)
+        except StoredProcedureError as exc:
+            # A text the function raised: a refusal on the list is 400 like the checks above,
+            # anything else is ours, 500. Other database failures stay with the common handler.
+            outcome = classify_database_error(exc, Route.NPS_RESULTS)
+            log_failed_call(Route.NPS_RESULTS, outcome, exc)
+            return big_integration_outcome_response(exc.message, outcome)
         return big_integration_success_response([_to_response_row(row) for row in rows])
 
 
@@ -71,4 +86,8 @@ def _to_response_row(row: SpRow) -> SpRow:
 
 
 def _bad_request(message: str) -> JSONResponse:
-    return big_integration_error_response(message, status_code=status.HTTP_400_BAD_REQUEST)
+    return big_integration_error_response(
+        message,
+        status_code=status.HTTP_400_BAD_REQUEST,
+        reason=Reason.INVALID_FIELD,
+    )

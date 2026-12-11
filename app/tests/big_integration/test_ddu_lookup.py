@@ -187,8 +187,9 @@ async def test_client_request_id_cast_errors_read_as_in_php(
         headers=_auth(),
     )
 
-    assert response.status_code == 500
-    assert response.json() == _error(message)
+    # The id the caller sent is not a number: the caller's mistake, the PHP text stays.
+    assert response.status_code == 400
+    assert response.json() == _error(message, "INVALID_FIELD")
     assert db.calls == []
 
 
@@ -221,6 +222,7 @@ async def test_unhandled_function_error_has_php_prefix(
     assert response.json() == _error(
         "Произошла необработанная ошибка в БД SQLSTATE[42883]: Undefined function: "
         "7 ERROR:  function is missing",
+        "INTERNAL_ERROR",
     )
 
 
@@ -244,4 +246,4 @@ async def test_lookup_returns_function_error_text(client: AsyncClient, db: FakeC
     response = await client.get(_url("ddu-flat-info"), headers=_auth())
 
     assert response.status_code == 500
-    assert response.json() == _error("Квартира не найдена")
+    assert response.json() == _error("Квартира не найдена", "INTERNAL_ERROR")

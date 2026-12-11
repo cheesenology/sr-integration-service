@@ -5,6 +5,7 @@ from fastapi import Response
 from src.php_compat.text import is_php_empty, php_string
 from src.repository.base import SpRows
 
+from ..error_reasons import Reason
 from ..php_contract import BigIntegrationRequestError, php_success_response
 from .filling import PresetFillingLoader
 
@@ -45,7 +46,10 @@ class RemontPresetService:
     async def remont_preset(self, body: dict[str, object]) -> Response:
         placement_uuid = _placement_uuid(body)
         if is_php_empty(body.get("preset_id")):
-            raise BigIntegrationRequestError("preset_id не может быть пустым")
+            raise BigIntegrationRequestError(
+                "preset_id не может быть пустым",
+                reason=Reason.FIELD_REQUIRED,
+            )
         preset_kits = await self.repository.ddu_preset_list_v2(body)
         loader = PresetFillingLoader(self.repository, placement_uuid, compact=True)
         return php_success_response(
@@ -100,5 +104,8 @@ class RemontPresetService:
 def _placement_uuid(body: dict[str, object]) -> str:
     placement_uuid = body.get("placementUUID")
     if is_php_empty(placement_uuid):
-        raise BigIntegrationRequestError("ГУИД помещения не может быть пустым")
+        raise BigIntegrationRequestError(
+            "ГУИД помещения не может быть пустым",
+            reason=Reason.FIELD_REQUIRED,
+        )
     return php_string(placement_uuid)

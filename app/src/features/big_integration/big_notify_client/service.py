@@ -7,6 +7,7 @@ from src.php_compat.pdo_errors import php_clean_error, php_error_state
 from src.php_compat.pdo_values import pdo_bound_text
 from src.php_compat.text import PHP_TRIM_BYTES
 
+from ..error_reasons import Reason, Route, classify_database_error
 from ..errors import BigIntegrationDatabaseError
 from ..php_contract import PhpResponseJsonError, php_response_json_success
 
@@ -22,10 +23,18 @@ class BigNotifyClientService:
         try:
             value = await self.repository.big_notify_client(_body_text(raw_body))
         except BigIntegrationDatabaseError as exc:
-            logger.error(
-                "big-notify-client: database error, state {state}", state=php_error_state(exc)
+            outcome = classify_database_error(exc, Route.NOTIFY_CLIENT)
+            logger.log(
+                "INFO" if outcome.is_refusal else "ERROR",
+                "big-notify-client: database error, state {state}, reason {reason}",
+                state=php_error_state(exc),
+                reason=outcome.reason,
             )
-            raise PhpResponseJsonError(exc.message) from exc
+            raise PhpResponseJsonError(
+                exc.message,
+                status_code=outcome.status_code,
+                reason=outcome.reason,
+            ) from exc
         return php_response_json_success(value)
 
 
@@ -35,6 +44,9 @@ def _body_text(raw_body: bytes) -> str:
         return ""
     text = pdo_bound_text(
         raw_body.decode("utf-8", "surrogateescape"),
-        lambda pdo_message: PhpResponseJsonError(php_clean_error(pdo_message)),
+        lambda pdo_message: PhpResponseJsonError(
+            php_clean_error(pdo_message),
+            reason=Reason.INVALID_JSON,
+        ),
     )
     return text or ""

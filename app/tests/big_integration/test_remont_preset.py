@@ -263,7 +263,7 @@ async def test_preset_routes_require_placement(
     response = await client.post(route, content=content, headers=_auth())
 
     assert response.status_code == 400
-    assert response.json() == _error("ГУИД помещения не может быть пустым")
+    assert response.json() == _error("ГУИД помещения не может быть пустым", "FIELD_REQUIRED")
 
 
 @pytest.mark.parametrize("preset_id", [None, 0, "", " ", "0"])
@@ -275,7 +275,7 @@ async def test_preset_price_route_requires_preset(client: AsyncClient, preset_id
     )
 
     assert response.status_code == 400
-    assert response.json() == _error("preset_id не может быть пустым")
+    assert response.json() == _error("preset_id не может быть пустым", "FIELD_REQUIRED")
 
 
 @pytest.mark.parametrize("route", [LIST_ROUTE, PRESET_ROUTE])
@@ -297,7 +297,7 @@ async def test_nested_function_error_fails_the_whole_response(
     response = await client.post(LIST_ROUTE, json={"placementUUID": FLAT}, headers=_auth())
 
     assert response.status_code == 500
-    assert response.json() == _error("Рендер недоступен")
+    assert response.json() == _error("Рендер недоступен", "INTERNAL_ERROR")
 
 
 @pytest.mark.parametrize(("value", "bound"), [(2.0, "2"), (2.5, "2.5"), (123, "123"), (True, "1")])

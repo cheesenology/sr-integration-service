@@ -54,11 +54,12 @@ async def test_notify_error_rolls_back_and_keeps_php_envelope(
 
     response = await client.post(_url("big-notify-client"), content=b"{}", headers=_auth())
 
-    assert response.status_code == 400
+    # A text the function raises that is not on the list of refusals is a failure on our side.
+    assert response.status_code == 500
     assert response.json() == {
         "data": {},
         "response": False,
-        "error": {"code": 400, "message": "Неверный телефон"},
+        "error": {"code": 500, "message": "Неверный телефон", "reason": "INTERNAL_ERROR"},
     }
     assert len(rollback_tracker) == 1
 
