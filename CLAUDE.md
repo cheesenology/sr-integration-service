@@ -59,6 +59,7 @@ app/
     ├── security/basic_auth.py   basic_auth_dependency() — единственная реализация Basic Auth
     │   └── shown_login.py       вход, который видит только Scalar, у маршрутов PHP со своей проверкой. Ничего не проверяет
     ├── integration_context/     JWT X-Integration-Context от прокси CRM (сотрудник, scope, заявка)
+    ├── partner_auth/            OAuth2 партнёров: POST /oauth/token, partner_auth("область"), журнал вызовов
     ├── shared/                  общая логика нескольких интеграций: deal_guard, клиент MyNCA, ключ advisory-блокировки,
     │                            cron_run (соединение запуска, CronRepository, предел шага, сигнал остановки),
     │                            pool_step (шаг на соединении из пула), sign_tab (вызовы функций подписи)
@@ -100,7 +101,8 @@ app/
 
 ### Безопасность
 - У каждого маршрута есть проверка вызывающего: Basic через `basic_auth_dependency(config, api_name=...)`, для запросов из CRM ещё `IntegrationContextDep` с проверкой scope и заявки. Свою реализацию Basic Auth не писать.
-- Входящий вебхук проверяет отправителя: учётку или подпись из `integration_credential_tab`, проверку подписи ЭЦП и ИИН подписанта. Колбэк, который верит телу запроса без проверки, не принимается.
+- Новый маршрут для партнёра (выдача данных и вебхук от него) — `Annotated[Partner, Depends(partner_auth("orders.read"))]`, токен партнёр берёт в `POST /oauth/token`. Чьи данные отдать или менять, функция БД решает по `partner.client_id`, а не по id из запроса. Basic — только если партнёр не умеет OAuth2. Партнёры и области — `admin.api_*` с `kind = partner`, SQL в `hub/sql/partner-api-auth/`.
+- Входящий вебхук проверяет отправителя: токен партнёра, учётку или подпись из `integration_credential_tab`, проверку подписи ЭЦП и ИИН подписанта. Колбэк, который верит телу запроса без проверки, не принимается.
 - Нет учётных данных в конфиге — ответ 503, а не пропуск без проверки.
 - Сравнение секретов — `secrets.compare_digest` / `bcrypt.checkpw`.
 - Секреты и адреса партнёров: банки — `integration_provider_tab` / `integration_credential_tab` (отдельно stage и prod через `APP_ENV`), остальное — env через `config.py`. В коде ни паролей, ни токенов, ни боевых URL по умолчанию для секретов.
