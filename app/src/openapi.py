@@ -22,12 +22,22 @@ DESCRIPTION = (
     "| Обмен с 1С (перенос из PHP) | `/api/buh_1c/...` | Basic, вызывает 1С | JSON как в PHP |\n"
     "| Письма и служебные кроны (перенос из PHP) | `/api/mailing/...` | Basic, вызывает крон "
     "| как в PHP |\n"
+    "| Новые партнёры | `/api/v1/...` | токен OAuth2 из `POST /oauth/token`, область маршрута "
+    "| Pydantic-схемы, обычные HTTP-коды |\n"
     "| Входящие вебхуки | `.../webhook*`, `.../sign-callback` | проверка в обработчике | см. операцию |\n"
     "| MCP-шлюз для Nexora | `/mcp` (не в этой схеме) | токен Nexora `sr-mcp`, обмен у MySpace "
     "| JSON-RPC MCP |\n"
 )
 
 TAGS = [
+    {
+        "name": "Partner OAuth2",
+        "description": (
+            "Выдача токена серверу партнёра: OAuth2 client credentials (RFC 6749, 4.4). Токен живёт "
+            "15 минут, refresh-токена нет. Партнёры и области — `admin.api_client_tab`, "
+            "`admin.api_scope_tab` с `kind = partner`."
+        ),
+    },
     {
         "name": "Mailing and service crons",
         "description": (

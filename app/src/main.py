@@ -17,6 +17,8 @@ from src.features.mcp_gateway.deps import mcp_gateway
 from src.features.mcp_gateway.gateway import MCP_PATH
 from src.log_setup import configure_logging
 from src.openapi import DESCRIPTION, TAGS
+from src.partner_auth import PartnerCallLogMiddleware, register_partner_auth_handlers
+from src.partner_auth.router import router as partner_token_router
 from src.routers import main_router
 from src.shared.cron_run import install_run_stop_signal
 
@@ -48,6 +50,8 @@ register_big_integration_handlers(app)
 register_kaspi_handlers(app)
 register_albato_meta_handlers(app)
 register_buh_1c_handlers(app)
+register_partner_auth_handlers(app)
+app.add_middleware(PartnerCallLogMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_config.allow_origins,
@@ -55,6 +59,9 @@ app.add_middleware(
     allow_methods=cors_config.allow_methods,
     allow_headers=cors_config.allow_headers,
 )
+
+
+app.include_router(partner_token_router)
 
 
 @app.get("/health", tags=["Health"], summary="Liveness: процесс отвечает")
