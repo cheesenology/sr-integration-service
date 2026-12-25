@@ -11,8 +11,12 @@ import numpy as np
 import pytest
 from fastapi import HTTPException
 
+from src.config import minio_config
+from src.features.app_recognition import journal
 from src.features.app_recognition.flat_check import Flat
 from src.features.app_recognition.images import build_act_images, images_text
+from src.features.app_recognition.journal import RecognitionJournal
+from src.features.app_recognition.repo import AppRecognitionRepository
 from src.features.app_recognition.service import AppRecognitionService
 from src.shared.composer import ComposerAnswer, ComposerError
 
@@ -70,7 +74,28 @@ def composer() -> AsyncMock:
 
 @pytest.fixture
 def service(store: AsyncMock, composer: AsyncMock) -> AppRecognitionService:
-    return AppRecognitionService(store=store, composer=composer, answer_timeout_seconds=5)
+    return new_service(store, composer, answer_timeout_seconds=5)
+
+
+def new_service(
+    store: AsyncMock, composer: AsyncMock, *, answer_timeout_seconds: float
+) -> AppRecognitionService:
+    return AppRecognitionService(
+        store=store,
+        composer=composer,
+        journal=RecognitionJournal(store),
+        answer_timeout_seconds=answer_timeout_seconds,
+    )
+
+
+@pytest.fixture(autouse=True)
+def storage(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    put_object = AsyncMock()
+    monkeypatch.setattr(journal, "put_object", put_object)
+    monkeypatch.setattr(minio_config, "endpoint", "https://s3.test")
+    monkeypatch.setattr(minio_config, "access_key", "key")
+    monkeypatch.setattr(minio_config, "secret_key", "secret")
+    return put_object
 
 
 async def recognize(service: AppRecognitionService, *photos: bytes) -> dict[str, Any]:
@@ -251,7 +276,7 @@ async def test_answer_has_a_time_limit(store: AsyncMock, composer: AsyncMock) ->
         return answer()
 
     composer.read_plan.side_effect = slow
-    service = AppRecognitionService(store=store, composer=composer, answer_timeout_seconds=0.01)
+    service = new_service(store, composer, answer_timeout_seconds=0.01)
     with pytest.raises(HTTPException) as failure:
         await recognize(service)
     assert failure.value.status_code == 503
@@ -281,3 +306,78 @@ def test_images_of_two_photos() -> None:
     images = build_act_images([sheet(), black(), sheet()])
     assert len(images) == 8
     assert "Это 2 фото" in images_text(2)
+
+
+def journal_row(store: AsyncMock) -> dict[str, Any]:
+    store.log_insert.assert_awaited_once()
+    return store.log_insert.await_args.args[0]
+
+
+async def test_journal_row(
+    service: AppRecognitionService, store: AsyncMock, composer: AsyncMock, storage: AsyncMock
+) -> None:
+    composer.read_plan.return_value = answer(flat="185")
+    body = await recognize(service)
+    row = journal_row(store)
+    assert row["status"] == "RECOGNIZED"
+    assert row["flat_guid"] == str(FLAT_GUID)
+    assert row["flat_check"] == "OTHER"
+    assert (row["entrance"], row["floor"], row["flat_num"]) == ("6", "3", "185")
+    assert (row["message"], row["remarks"]) == (body["message"], body["remarks"])
+    assert [reading["seconds"] for reading in row["readings"]] == [20, 20]
+    assert row["photos_cnt"] == 1
+    assert "/documents/" in row["photos"][0]
+    assert row["photos"][0].endswith("_1.jpg")
+    assert storage.await_args.kwargs["key"].startswith("documents/")
+
+
+async def test_journal_row_of_a_failure(
+    service: AppRecognitionService, store: AsyncMock, composer: AsyncMock
+) -> None:
+    composer.read_plan.side_effect = ComposerError("no key")
+    with pytest.raises(HTTPException):
+        await recognize(service)
+    row = journal_row(store)
+    assert row["status"] == "ERROR"
+    assert row["error_text"] == "BadReadingError: прочтения не сошлись"
+    assert row["readings"] == [{"error": "ComposerError: no key"}] * 3
+
+
+async def test_recognition_survives_the_journal(
+    service: AppRecognitionService, store: AsyncMock, storage: AsyncMock
+) -> None:
+    storage.side_effect = OSError("storage is down")
+    assert (await recognize(service))["remarks"] == ACT["remarks"]
+    assert (journal_row(store)["photos_cnt"], journal_row(store)["photos"]) == (1, [])
+
+    store.log_insert.side_effect = RuntimeError("no table")
+    assert (await recognize(service))["remarks"] == ACT["remarks"]
+
+
+async def test_hung_storage_does_not_cost_the_row(
+    service: AppRecognitionService,
+    store: AsyncMock,
+    storage: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def hang(**_: Any) -> None:
+        await asyncio.sleep(5)
+
+    storage.side_effect = hang
+    monkeypatch.setattr(journal, "PHOTOS_SECONDS", 0.01)
+    await recognize(service)
+    assert journal_row(store)["photos"] == []
+
+
+async def test_zero_characters_do_not_reach_postgresql(monkeypatch: pytest.MonkeyPatch) -> None:
+    call_sp = AsyncMock()
+    monkeypatch.setattr(AppRecognitionRepository, "call_sp", call_sp)
+    # The answer of Composer is JSON itself: its escaped zero stays, only a real one goes.
+    raw = json.dumps({"text": "a\x00b"})
+    await AppRecognitionRepository(AsyncMock()).log_insert(
+        {"message": "a\x00b", "readings": [{"text": raw, "seconds": 20}]}
+    )
+    assert json.loads(call_sp.await_args.args[1]) == {
+        "message": "ab",
+        "readings": [{"text": raw, "seconds": 20}],
+    }
