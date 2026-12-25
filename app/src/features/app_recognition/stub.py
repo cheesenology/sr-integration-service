@@ -17,9 +17,9 @@ class StubCase(StrEnum):
 
 
 REMARKS = [
-    AppRemark(code=RemarkCode.PLUMBING, text="[ТЕСТ] Кухня: труба слива лежит на полу"),
-    AppRemark(code=RemarkCode.PAINTING, text="[ТЕСТ] Кухня: заделать дыру в стене"),
-    AppRemark(code=None, text="[ТЕСТ] Спальня: не закрывается окно"),
+    AppRemark(type_code=RemarkCode.PLUMBING, text="[ТЕСТ] Кухня: труба слива лежит на полу"),
+    AppRemark(type_code=RemarkCode.PAINTING, text="[ТЕСТ] Кухня: заделать дыру в стене"),
+    AppRemark(type_code=None, text="[ТЕСТ] Спальня: не закрывается окно"),
 ]
 
 

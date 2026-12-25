@@ -20,7 +20,7 @@ class RemarkCode(IntEnum):
 
 
 class AppRemark(BaseSchema):
-    code: RemarkCode | None = Field(
+    type_code: RemarkCode | None = Field(
         description=(
             "Вид работ: 100 Малярные работы, 200 Сантехника, 300 Электрика, 400 Двери, 500 Кафель, "
             "600 Ламинат, 700 Умный дом, 800 Мебель. null — не подходит ни один, вид выбирает человек."
