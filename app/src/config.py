@@ -297,6 +297,23 @@ class KlRecognitionAuthConfig:
     password: str = os.getenv("KL_RECOGNITION_API_PASSWORD", "")
 
 
+class AppRecognitionAuthConfig:
+    """Basic auth for /api/v1/app_recognition/*. No fallback: empty → 503."""
+
+    username: str = os.getenv("APP_RECOGNITION_API_USER", "")
+    password: str = os.getenv("APP_RECOGNITION_API_PASSWORD", "")
+
+
+class AppRecognitionConfig:
+    """Recognition of paper acceptance acts (APP) for the mobile app of Buildest."""
+
+    # Flat in the stub's answers. The default belongs to no flat: a real one here would let a test
+    # create remarks on somebody's apartment.
+    stub_flat_guid: str = (
+        os.getenv("APP_RECOGNITION_STUB_FLAT_GUID") or "00000000-0000-0000-0000-000000000000"
+    )
+
+
 class KlRecognitionConfig:
     """Apartment sheet (KL) recognition: BI loadSheet + Composer through the Cursor SDK."""
 
@@ -333,6 +350,8 @@ storage_auth_config = StorageAuthConfig()
 app_config = AppConfig()
 minio_config = MinioConfig()
 file_store_config = FileStoreConfig()
+app_recognition_auth_config = AppRecognitionAuthConfig()
+app_recognition_config = AppRecognitionConfig()
 kl_recognition_auth_config = KlRecognitionAuthConfig()
 kl_recognition_config = KlRecognitionConfig()
 mcp_gateway_config = McpGatewayConfig()
