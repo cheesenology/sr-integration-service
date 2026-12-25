@@ -284,6 +284,21 @@ class AppRecognitionAuthConfig:
     password: str = os.getenv("APP_RECOGNITION_API_PASSWORD", "")
 
 
+class AppRecognitionConfig:
+    """Recognition of paper acceptance acts (APP) for the mobile app of Buildest."""
+
+    # Off: ready answers of the stub. On: the photos go to Cursor, an outside service, with the
+    # names and phones of clients written on them, so this needs a decision of the management.
+    live: bool = _bool_env("APP_RECOGNITION_LIVE")
+    cursor_api_key: str = os.getenv("CURSOR_API_KEY", "")
+    cursor_model: str = os.getenv("CURSOR_MODEL", "composer-2.5")
+    node_bin: str = os.getenv("KL_RECOGNITION_NODE_BIN", "node")
+    # A reading takes 20–50 s, an act takes two at once and sometimes a third. The whole answer has to fit into the 120 s Buildest waits.
+    agent_timeout_seconds: int = 100
+    answer_timeout_seconds: int = 110
+    max_parallel: int = int(os.getenv("APP_RECOGNITION_MAX_PARALLEL", "4"))
+
+
 class KlRecognitionConfig:
     """Apartment sheet (KL) recognition: BI loadSheet + Composer through the Cursor SDK."""
 
@@ -321,5 +336,6 @@ app_config = AppConfig()
 minio_config = MinioConfig()
 file_store_config = FileStoreConfig()
 app_recognition_auth_config = AppRecognitionAuthConfig()
+app_recognition_config = AppRecognitionConfig()
 kl_recognition_auth_config = KlRecognitionAuthConfig()
 kl_recognition_config = KlRecognitionConfig()

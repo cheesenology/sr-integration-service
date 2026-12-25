@@ -1,4 +1,4 @@
-"""Ready answers while the recognition is being built: the mobile app of Buildest is developed
+"""Ready answers while APP_RECOGNITION_LIVE is off: the mobile app of Buildest is developed
 against them. The photo is not read. Texts are marked as a test, so that a remark created from
 them by accident is visible."""
 

@@ -14,13 +14,13 @@ RUN uv sync --frozen --no-dev --no-cache --no-install-project
 
 COPY ./app .
 
-# KL recognition runs Composer through the Cursor SDK, which is a Node.js package.
+# KL and APP recognition run Composer through the Cursor SDK, which is a Node.js package.
 FROM node:22.23.4-trixie-slim AS composer_sdk
 
 WORKDIR /sdk
 
-COPY ./app/src/features/kl_recognition/composer_sdk/package.json \
-     ./app/src/features/kl_recognition/composer_sdk/package-lock.json ./
+COPY ./app/src/shared/composer/composer_sdk/package.json \
+     ./app/src/shared/composer/composer_sdk/package-lock.json ./
 
 RUN npm ci --omit=dev --no-audit --no-fund
 
@@ -43,7 +43,7 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 COPY --from=builder --chown=app:app /app /app
 COPY --from=composer_sdk /usr/local/bin/node /usr/local/bin/node
 COPY --from=composer_sdk --chown=app:app /sdk/node_modules \
-     /app/src/features/kl_recognition/composer_sdk/node_modules
+     /app/src/shared/composer/composer_sdk/node_modules
 
 USER app
 

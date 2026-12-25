@@ -4,10 +4,16 @@ from pathlib import Path
 
 from loguru import logger
 
+from src.shared.composer import (
+    ComposerAnswer,
+    ComposerClient,
+    ComposerError,
+    first_json_object,
+)
+
 from .client import BiLoadSheetClient, KlSheetDownloadError, KlSheetNotFoundError
-from .composer import ComposerAnswer, ComposerClient, ComposerError
 from .plan_images import PlanPageMissingError, build_page_images
-from .result import build_result, first_json_object, not_recognized_result
+from .result import build_result, not_recognized_result
 from .schemas import (
     KlProblemCode,
     KlRecognitionMeta,

@@ -1,12 +1,15 @@
-"""POST /api/v1/app_recognition/recognize: the contract the mobile app of Buildest is built on."""
+"""POST /api/v1/app_recognition/recognize: the contract the mobile app of Buildest is built on,
+as the stub answers it while APP_RECOGNITION_LIVE is off."""
 
 import base64
 from collections.abc import AsyncIterator
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from src.config import app_recognition_auth_config
+from src.config import app_recognition_auth_config, app_recognition_config
+from src.features.app_recognition.deps import get_app_recognition_service
 from src.features.app_recognition.photos import MAX_PHOTO_MB, MAX_PHOTOS
 from src.main import app
 
@@ -24,12 +27,17 @@ type Files = list[tuple[str, tuple[str, bytes, str]]]
 def settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(app_recognition_auth_config, "username", "buildest")
     monkeypatch.setattr(app_recognition_auth_config, "password", PASSWORD)
+    monkeypatch.setattr(app_recognition_config, "live", False)
 
 
 @pytest.fixture
 async def client() -> AsyncIterator[AsyncClient]:
+    service = AsyncMock()
+    app.dependency_overrides[get_app_recognition_service] = lambda: service
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
         yield http
+    app.dependency_overrides.clear()
+    service.recognize.assert_not_called()
 
 
 def auth(password: str | None = None) -> dict[str, str]:
@@ -85,10 +93,14 @@ async def test_nothing_to_create(client: AsyncClient, case: str) -> None:
     assert body["message"]
 
 
-@pytest.mark.parametrize("data", [{}, {"flat_guid": ""}, {"flat_guid": "195"}])
-async def test_flat_guid_is_required(client: AsyncClient, data: dict[str, str]) -> None:
+@pytest.mark.parametrize(
+    ("data", "status"), [({}, 200), ({"flat_guid": ""}, 200), ({"flat_guid": "195"}, 422)]
+)
+async def test_flat_guid_is_optional(
+    client: AsyncClient, data: dict[str, str], status: int
+) -> None:
     response = await client.post(URL, files=photos(JPEG), data=data, headers=auth())
-    assert response.status_code == 422
+    assert response.status_code == status
 
 
 @pytest.mark.parametrize(

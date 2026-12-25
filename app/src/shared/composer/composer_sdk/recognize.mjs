@@ -1,4 +1,4 @@
-// One Composer run through the Cursor SDK; called by composer.py.
+// One Composer run through the Cursor SDK; called by client.py.
 // stdin:  {"model": "...", "prompt": "...", "images": ["<base64 jpeg>", ...]}
 // stdout: {"status", "result", "usage", "durationMs", "error"}
 // The agent gets no tools: it can only look at the images and answer with text.
