@@ -2,7 +2,7 @@
 
 Единственный файл с правилами репозитория для людей и ИИ-агентов. [AGENTS.md](AGENTS.md) ссылается сюда, [README.md](README.md) — только запуск.
 
-Сервис интеграций Smart Remont: банки, партнёры, застройщики. FastAPI + `asyncpg` поверх функций PostgreSQL, без ORM. Сейчас здесь: рассрочка Freedom Finance и BI Finance, MyNCA (подписи), BIG Integration (API ДДУ и формы заявок BI Group), загрузка файлов в MinIO, распознавание квартирных листов BI (`kl_recognition`: Composer через Cursor SDK, помощник на Node в `composer_sdk/`, без БД), распознавание бумажных АПП для Buildest (`app_recognition`: пока заглушка). Перенесено из PHP: оплата заявок Kaspi, кроны SMS Kcell, страницы подписи документов клиентом (`client_sign`), кроны автоподписи компании (`auto_sign`), обмен с 1С (`buh_1c`), кроны писем (`mailing`), лиды Meta через Albato (`albato_meta`), крон шоурумов (`showroom`). Интеграций будет много, поэтому каждая новая строится по одним правилам ниже. Отступление от правил — только с записью в «Технический долг».
+Сервис интеграций Smart Remont: банки, партнёры, застройщики. FastAPI + `asyncpg` поверх функций PostgreSQL, без ORM. Сейчас здесь: рассрочка Freedom Finance и BI Finance, MyNCA (подписи), BIG Integration (API ДДУ и формы заявок BI Group), загрузка файлов в MinIO, распознавание квартирных листов BI (`kl_recognition`: Composer через Cursor SDK, помощник на Node в `shared/composer/composer_sdk/`, без БД), распознавание бумажных АПП для Buildest (`app_recognition`: тот же Composer; без `APP_RECOGNITION_LIVE=true` отвечает заглушка). Перенесено из PHP: оплата заявок Kaspi, кроны SMS Kcell, страницы подписи документов клиентом (`client_sign`), кроны автоподписи компании (`auto_sign`), обмен с 1С (`buh_1c`), кроны писем (`mailing`), лиды Meta через Albato (`albato_meta`), крон шоурумов (`showroom`). Интеграций будет много, поэтому каждая новая строится по одним правилам ниже. Отступление от правил — только с записью в «Технический долг».
 
 Общие правила Smart Remont (базы, SQL, ветки других репо, агенты) — `../myspace/CLAUDE.md`. Агент для этого репо — `smart-remont:integrations-dev`. Состояние и выкатка Freedom — `../myspace/features/freedom-factoring/STATUS.md` и `../myspace/sql/freedom-factoring/PROD_APPLY_TODO.md`. Локальные папки `sql/`, `agent-memory/`, `docs/` в `.gitignore`: это ссылки на `../myspace/sql/` и `../myspace/features/`, новые файлы кладутся туда.
 
@@ -62,7 +62,8 @@ app/
     ├── partner_auth/            OAuth2 партнёров: POST /oauth/token, partner_auth("область"), журнал вызовов
     ├── shared/                  общая логика нескольких интеграций: deal_guard, клиент MyNCA, ключ advisory-блокировки,
     │                            cron_run (соединение запуска, CronRepository, предел шага, сигнал остановки),
-    │                            pool_step (шаг на соединении из пула), sign_tab (вызовы функций подписи)
+    │                            pool_step (шаг на соединении из пула), sign_tab (вызовы функций подписи),
+    │                            composer (чтение картинок моделью через Cursor SDK)
     ├── php_compat/              поведение PHP-офиса: JSON, значения и ошибки PDO, адреса Zend, вход Basic, XML
     ├── storage/                 MinIO: режимы, пути /documents/..., загрузка
     ├── schema/base.py           BaseSchema для Pydantic-моделей /api/v1

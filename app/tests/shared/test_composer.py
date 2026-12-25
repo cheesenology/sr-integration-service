@@ -1,14 +1,15 @@
 """Composer client: the SDK gets the model list from the environment, and a call refused by
 Cursor's rate limit is retried instead of failing the sheet."""
 
+import asyncio
 import json
 from typing import Any
 
 import pytest
 
 from src.config import KlRecognitionConfig
-from src.features.kl_recognition import composer as composer_module
-from src.features.kl_recognition.composer import ComposerClient, ComposerError
+from src.shared.composer import client as composer_module
+from src.shared.composer.client import ComposerClient, ComposerError
 
 FINISHED = json.dumps({"status": "finished", "result": "{}", "usage": {"inputTokens": 1}}).encode()
 LIMITED = json.dumps(
@@ -22,7 +23,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> ComposerClient:
     config = KlRecognitionConfig()
     monkeypatch.setattr(config, "cursor_api_key", "key")
     monkeypatch.setattr(config, "cursor_model", "composer-2.5")
-    return ComposerClient(config)
+    return ComposerClient(config, queue="test")
 
 
 async def test_rate_limited_call_is_retried(
@@ -84,3 +85,31 @@ async def test_sdk_gets_the_model_list_from_the_environment(
     monkeypatch.setattr(composer_module.asyncio, "create_subprocess_exec", create_subprocess_exec)
     await client.read_plan("prompt", [b"jpeg"])
     assert json.loads(seen["CURSOR_SDK_LOCAL_MODEL_CATALOG_JSON"]) == [{"id": "composer-2.5"}]
+
+
+async def test_cancelled_call_does_not_leave_node_running(
+    client: ComposerClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Process:
+        returncode: int | None = None
+
+        async def communicate(self, _task: bytes) -> tuple[bytes, bytes]:
+            await asyncio.sleep(5)
+            return FINISHED, b""
+
+        def kill(self) -> None:
+            self.returncode = -9
+
+        async def wait(self) -> None:
+            return None
+
+    process = Process()
+
+    async def create_subprocess_exec(*_args: Any, **_kwargs: Any) -> Process:
+        return process
+
+    monkeypatch.setattr(composer_module.asyncio, "create_subprocess_exec", create_subprocess_exec)
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.01):
+            await client.read_plan("prompt", [b"jpeg"])
+    assert process.returncode == -9

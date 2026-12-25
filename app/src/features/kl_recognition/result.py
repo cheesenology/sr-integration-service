@@ -3,7 +3,6 @@ agent only copies what is printed. Every area must come with the text it was cop
 (`areaText`); an area that is not in its quote, or has none, is a problem, not a result — that is
 how a number fitted to the total (SHABYT 1, кв. 140: a loggia printed without areas) is caught."""
 
-import json
 import re
 from typing import Any
 
@@ -45,18 +44,6 @@ def quote_numbers(text: str | None) -> list[float]:
     """The numbers of a printed area, without the «2» of «м2» / «м²»."""
     cleaned = re.sub(r"[мm]\s?[2²]", " ", text or "", flags=re.IGNORECASE)
     return [float(f"{whole}.{part or 0}") for whole, part in _QUOTE_NUMBER.findall(cleaned)]
-
-
-def first_json_object(text: str) -> dict[str, Any] | None:
-    """The first complete JSON object in the answer (the agent may write text around it)."""
-    for match in re.finditer(r"\{", text or ""):
-        try:
-            value = json.JSONDecoder().raw_decode(text, match.start())[0]
-        except ValueError:
-            continue
-        if isinstance(value, dict):
-            return value
-    return None
 
 
 def not_recognized_result(

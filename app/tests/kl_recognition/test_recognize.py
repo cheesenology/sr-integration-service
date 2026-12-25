@@ -16,11 +16,11 @@ from httpx import ASGITransport, AsyncClient
 
 from src.config import kl_recognition_auth_config
 from src.features.kl_recognition.client import KlSheetNotFoundError
-from src.features.kl_recognition.composer import ComposerAnswer, ComposerError
 from src.features.kl_recognition.deps import get_kl_recognition_service
 from src.features.kl_recognition.schemas import KlRecognizeRequest
 from src.features.kl_recognition.service import KlRecognitionService
 from src.main import app
+from src.shared.composer import ComposerAnswer, ComposerError
 
 URL = "/api/v1/kl_recognition/recognize"
 FLAT_GUID = "141754c1-b8cb-4f1d-8e4c-bc02a9d6c37d"

@@ -6,10 +6,9 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from loguru import logger
-
-from src.config import KlRecognitionConfig
 
 HELPER = Path(__file__).parent / "composer_sdk" / "recognize.mjs"
 # Pauses before retrying a call refused by Cursor's rate limit.
@@ -28,21 +27,31 @@ class ComposerAnswer:
     output_tokens: int | None
 
 
-_slots: dict[int, asyncio.Semaphore] = {}
+class ComposerConfig(Protocol):
+    cursor_api_key: str
+    cursor_model: str
+    node_bin: str
+    agent_timeout_seconds: int
+    max_parallel: int
 
 
-def _parallel_slots(limit: int) -> asyncio.Semaphore:
-    """Shared by all requests of the worker: each run holds an SDK agent and a Node process."""
-    if limit not in _slots:
-        _slots[limit] = asyncio.Semaphore(limit)
-    return _slots[limit]
+_slots: dict[tuple[str, int], asyncio.Semaphore] = {}
+
+
+def _parallel_slots(queue: str, limit: int) -> asyncio.Semaphore:
+    """Shared by all requests of the worker: each run holds an SDK agent and a Node process.
+    Queues are apart, so a person with a phone does not wait behind a bulk load of sheets."""
+    if (queue, limit) not in _slots:
+        _slots[queue, limit] = asyncio.Semaphore(limit)
+    return _slots[queue, limit]
 
 
 class ComposerClient:
-    """Runs Composer (Cursor SDK) on the plan images through the Node helper."""
+    """Runs Composer (Cursor SDK) on images through the Node helper."""
 
-    def __init__(self, config: KlRecognitionConfig) -> None:
+    def __init__(self, config: ComposerConfig, *, queue: str) -> None:
         self._config = config
+        self._queue = queue
 
     async def read_plan(self, prompt: str, images: list[bytes]) -> ComposerAnswer:
         if not self._config.cursor_api_key:
@@ -67,7 +76,7 @@ class ComposerClient:
         raise AssertionError("unreachable")
 
     async def _read_once(self, task: bytes) -> ComposerAnswer:
-        async with _parallel_slots(self._config.max_parallel):
+        async with _parallel_slots(self._queue, self._config.max_parallel):
             started = time.monotonic()
             stdout = await self._run_helper(task)
             seconds = round(time.monotonic() - started)
@@ -115,11 +124,14 @@ class ComposerClient:
                     process.communicate(task), timeout=self._config.agent_timeout_seconds
                 )
             except TimeoutError as exc:
-                process.kill()
-                await process.wait()
                 raise ComposerError(
                     f"Composer не уложился в {self._config.agent_timeout_seconds} с"
                 ) from exc
+            finally:
+                # Also when the caller gives up: a cancelled request must not leave Node running.
+                if process.returncode is None:
+                    process.kill()
+                    await process.wait()
         if process.returncode != 0:
             logger.error(
                 "Composer helper exit {code}: {err}", code=process.returncode, err=stderr[-1000:]
