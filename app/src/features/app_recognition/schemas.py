@@ -1,5 +1,4 @@
 from enum import IntEnum
-from uuid import UUID
 
 from pydantic import Field
 
@@ -30,15 +29,12 @@ class AppRemark(BaseSchema):
 
 
 class AppRecognitionResult(BaseSchema):
-    flat_guid: UUID | None = Field(
-        description="GUID квартиры в BI. null — квартира не определена, её выбирает человек."
-    )
     message: str | None = Field(
         description=(
-            "Сообщение для человека: квартира не найдена, на фото нет акта, замечаний нет. "
-            "null — всё определено."
+            "Сообщение для человека: лист, возможно, от другой квартиры, на фото нет акта, "
+            "замечаний нет. null — предупреждать не о чем."
         )
     )
     remarks: list[AppRemark] = Field(
-        description="Замечания с листа. Отдаются и тогда, когда квартира не найдена."
+        description="Замечания с листа. Отдаются и тогда, когда лист, возможно, от другой квартиры."
     )
