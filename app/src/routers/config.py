@@ -4,6 +4,7 @@ class APIV1PrefixConfig:
     storage: str = "/storage"
     kl_recognition: str = "/kl_recognition"
     partner: str = "/partner"
+    app_recognition: str = "/app_recognition"
 
 
 class APIBigIntegrationPrefixConfig:

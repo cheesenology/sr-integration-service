@@ -141,6 +141,13 @@ TAGS = [
         ),
     },
     {
+        "name": "APP Recognition (Buildest)",
+        "description": (
+            "Распознавание замечаний с фото бумажного акта приёма-передачи (АПП) для мобильного "
+            "приложения Buildest. Сейчас заглушка с готовыми ответами."
+        ),
+    },
+    {
         "name": "Health",
         "description": "`/health` — процесс жив (liveness), `/health/ready` — есть связь с БД.",
     },
