@@ -28,7 +28,9 @@ def stub_answer(case: StubCase) -> AppRecognitionResult:
         case StubCase.OTHER_FLAT:
             return AppRecognitionResult(
                 message=(
-                    "Возможно, это другая квартира. На листе: «OIU 1», подъезд 6, этаж 3, кв. 195"
+                    "Возможно, это другая квартира. "
+                    "Выбрана: OIU, подъезд 6, этаж 3, кв. 190. "
+                    "На листе: «OIU 1», подъезд 6, этаж 3, кв. 195"
                 ),
                 remarks=REMARKS,
             )
