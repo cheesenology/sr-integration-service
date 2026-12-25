@@ -1,6 +1,7 @@
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, File, Query, UploadFile
+from fastapi import APIRouter, File, Form, Query, UploadFile
 
 from src.routers.config import api_prefix_config
 
@@ -19,8 +20,8 @@ router = APIRouter(prefix=api_prefix_config.v1.app_recognition, tags=["APP Recog
     description=(
         "**Сейчас заглушка: фото не читается, ответ готовый, выбирается параметром `stub`.** "
         "Формат запроса и ответа рабочий.\n\n"
-        "Принимает фото одного акта приёма-передачи, возвращает GUID квартиры и замечания с листа: "
-        "вид работ и текст. Квартира не определена — `flat_guid` = null и причина в `message`, "
+        "Принимает GUID квартиры и фото её акта приёма-передачи, возвращает замечания с листа: "
+        "вид работ и текст. Если на листе, похоже, другая квартира, предупреждает в `message`, "
         "замечания отдаются всё равно. Ничего не сохраняет и заявок не создаёт. "
         "Вызывает сервер Buildest."
     ),
@@ -46,6 +47,9 @@ router = APIRouter(prefix=api_prefix_config.v1.app_recognition, tags=["APP Recog
 )
 async def recognize_app(
     _: AppRecognitionBasicAuthDep,
+    flat_guid: Annotated[
+        UUID, Form(description="GUID квартиры в BI. С ней сверяется квартира, написанная на листе.")
+    ],
     photos: Annotated[
         list[UploadFile],
         File(

@@ -6,13 +6,13 @@ from collections.abc import AsyncIterator
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from src.config import app_recognition_auth_config, app_recognition_config
+from src.config import app_recognition_auth_config
 from src.features.app_recognition.photos import MAX_PHOTO_MB, MAX_PHOTOS
 from src.main import app
 
 URL = "/api/v1/app_recognition/recognize"
 PASSWORD = "app-secret"
-FLAT_GUID = "11111111-1111-4111-8111-111111111111"
+FLAT = {"flat_guid": "11111111-1111-4111-8111-111111111111"}
 JPEG = b"\xff\xd8\xff\xe0photo"
 PNG = b"\x89PNG\r\n\x1a\nphoto"
 HEIC = b"\x00\x00\x00\x18ftypheic"
@@ -24,7 +24,6 @@ type Files = list[tuple[str, tuple[str, bytes, str]]]
 def settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(app_recognition_auth_config, "username", "buildest")
     monkeypatch.setattr(app_recognition_auth_config, "password", PASSWORD)
-    monkeypatch.setattr(app_recognition_config, "stub_flat_guid", FLAT_GUID)
 
 
 @pytest.fixture
@@ -43,8 +42,8 @@ def photos(*contents: bytes) -> Files:
 
 
 async def test_requires_basic_auth(client: AsyncClient) -> None:
-    assert (await client.post(URL, files=photos(JPEG))).status_code == 401
-    wrong = await client.post(URL, files=photos(JPEG), headers=auth("wrong"))
+    assert (await client.post(URL, files=photos(JPEG), data=FLAT)).status_code == 401
+    wrong = await client.post(URL, files=photos(JPEG), data=FLAT, headers=auth("wrong"))
     assert wrong.status_code == 401
 
 
@@ -52,34 +51,44 @@ async def test_not_configured_credentials_mean_503(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(app_recognition_auth_config, "password", "")
-    assert (await client.post(URL, files=photos(JPEG), headers=auth())).status_code == 503
+    assert (
+        await client.post(URL, files=photos(JPEG), data=FLAT, headers=auth())
+    ).status_code == 503
 
 
 async def test_recognized_by_default(client: AsyncClient) -> None:
-    response = await client.post(URL, files=photos(JPEG, PNG), headers=auth())
+    response = await client.post(URL, files=photos(JPEG, PNG), data=FLAT, headers=auth())
     assert response.status_code == 200, response.text
     body = response.json()
-    assert set(body) == {"flat_guid", "message", "remarks"}
-    assert body["flat_guid"] == FLAT_GUID
+    assert set(body) == {"message", "remarks"}
     assert body["message"] is None
     assert [remark["type_code"] for remark in body["remarks"]] == [200, 100, None]
     assert all(remark["text"].startswith("[ТЕСТ]") for remark in body["remarks"])
 
 
-async def test_flat_not_found_still_returns_remarks(client: AsyncClient) -> None:
-    response = await client.post(f"{URL}?stub=flat_not_found", files=photos(JPEG), headers=auth())
+async def test_other_flat_still_returns_remarks(client: AsyncClient) -> None:
+    response = await client.post(
+        f"{URL}?stub=other_flat", files=photos(JPEG), data=FLAT, headers=auth()
+    )
     body = response.json()
-    assert body["flat_guid"] is None
-    assert body["message"].startswith("Квартира не найдена")
+    assert body["message"].startswith("Возможно, это другая квартира")
     assert len(body["remarks"]) == 3
 
 
-@pytest.mark.parametrize(("case", "flat"), [("no_remarks", FLAT_GUID), ("not_an_act", None)])
-async def test_nothing_to_create(client: AsyncClient, case: str, flat: str | None) -> None:
-    response = await client.post(f"{URL}?stub={case}", files=photos(JPEG), headers=auth())
+@pytest.mark.parametrize("case", ["no_remarks", "not_an_act"])
+async def test_nothing_to_create(client: AsyncClient, case: str) -> None:
+    response = await client.post(
+        f"{URL}?stub={case}", files=photos(JPEG), data=FLAT, headers=auth()
+    )
     body = response.json()
-    assert (body["flat_guid"], body["remarks"]) == (flat, [])
+    assert body["remarks"] == []
     assert body["message"]
+
+
+@pytest.mark.parametrize("data", [{}, {"flat_guid": ""}, {"flat_guid": "195"}])
+async def test_flat_guid_is_required(client: AsyncClient, data: dict[str, str]) -> None:
+    response = await client.post(URL, files=photos(JPEG), data=data, headers=auth())
+    assert response.status_code == 422
 
 
 @pytest.mark.parametrize(
@@ -92,10 +101,10 @@ async def test_nothing_to_create(client: AsyncClient, case: str, flat: str | Non
     ],
 )
 async def test_wrong_photos(client: AsyncClient, files: Files, text: str) -> None:
-    response = await client.post(URL, files=files, headers=auth())
+    response = await client.post(URL, files=files, data=FLAT, headers=auth())
     assert response.status_code == 400
     assert text in response.json()["detail"]
 
 
 async def test_photo_is_required(client: AsyncClient) -> None:
-    assert (await client.post(URL, headers=auth())).status_code == 422
+    assert (await client.post(URL, data=FLAT, headers=auth())).status_code == 422
