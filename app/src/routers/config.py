@@ -3,6 +3,7 @@ class APIV1PrefixConfig:
     installment_ff: str = "/installment/ff"
     storage: str = "/storage"
     kl_recognition: str = "/kl_recognition"
+    app_recognition: str = "/app_recognition"
 
 
 class APIBigIntegrationPrefixConfig:
