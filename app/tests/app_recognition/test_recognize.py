@@ -62,7 +62,7 @@ async def test_recognized_by_default(client: AsyncClient) -> None:
     assert set(body) == {"flat_guid", "message", "remarks"}
     assert body["flat_guid"] == FLAT_GUID
     assert body["message"] is None
-    assert [remark["code"] for remark in body["remarks"]] == [200, 100, None]
+    assert [remark["type_code"] for remark in body["remarks"]] == [200, 100, None]
     assert all(remark["text"].startswith("[ТЕСТ]") for remark in body["remarks"])
 
 
