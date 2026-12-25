@@ -20,7 +20,7 @@ class ActReading:
     is_act: bool
     different_acts: bool
     object_text: str | None
-    resident: str | None
+    object_matches: bool | None
     entrance: str | None
     floor: str | None
     flat: str | None
@@ -44,7 +44,7 @@ def act_reading(data: dict[str, Any] | None) -> ActReading:
         is_act=data.get("is_act") is True,
         different_acts=data.get("different_acts") is True,
         object_text=_text(data.get("object_text")),
-        resident=_text(data.get("resident")),
+        object_matches=matches if isinstance(matches := data.get("object_matches"), bool) else None,
         entrance=_text(data.get("entrance")),
         floor=_text(data.get("floor")),
         flat=_text(data.get("flat")),

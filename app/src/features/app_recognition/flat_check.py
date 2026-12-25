@@ -1,0 +1,51 @@
+"""Is the act about the flat Buildest named."""
+
+import re
+from dataclasses import dataclass
+
+from .reading import ActReading
+
+OTHER_FLAT = "Возможно, это другая квартира"
+FLAT_NOT_CHECKED = "Не удалось сверить квартиру с листом, проверьте сами"
+
+
+@dataclass(frozen=True)
+class Flat:
+    resident: str
+    entrance: str
+    floor: str
+    flat: str
+
+
+def flat_warning(flat: Flat | None, reading: ActReading) -> str | None:
+    """None — the act is about this flat. `flat` is None when the GUID is not in the database."""
+    on_the_act = f"На листе: «{reading.object_text or '—'}», " + _place(
+        reading.entrance, reading.floor, reading.flat
+    )
+    if flat is None:
+        return f"{FLAT_NOT_CHECKED}. {on_the_act}"
+    checks = [
+        _same(reading.entrance, flat.entrance),
+        _same(reading.floor, flat.floor),
+        _same(reading.flat, flat.flat),
+    ]
+    # An unread name alone is not a reason to warn when all three numbers are right.
+    if all(checks) and reading.object_matches is not False:
+        return None
+    warning = OTHER_FLAT if False in checks or reading.object_matches is False else FLAT_NOT_CHECKED
+    chosen = f"Выбрана: {flat.resident}, " + _place(flat.entrance, flat.floor, flat.flat)
+    return f"{warning}. {chosen}. {on_the_act}"
+
+
+def _place(entrance: str | None, floor: str | None, flat: str | None) -> str:
+    return f"подъезд {entrance or '—'}, этаж {floor or '—'}, кв. {flat or '—'}"
+
+
+def _same(on_the_act: str | None, in_database: str) -> bool | None:
+    """None — not read. A flat has two numbers at times, «100(312)», and an act has either of them."""
+    written = _numbers(on_the_act or "")
+    return written <= _numbers(in_database) if written else None
+
+
+def _numbers(text: str) -> set[int]:
+    return {int(number) for number in re.findall(r"\d+", text)}

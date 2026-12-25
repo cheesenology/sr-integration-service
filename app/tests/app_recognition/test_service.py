@@ -11,18 +11,18 @@ import numpy as np
 import pytest
 from fastapi import HTTPException
 
+from src.features.app_recognition.flat_check import Flat
 from src.features.app_recognition.images import build_act_images, images_text
-from src.features.app_recognition.repo import Resident
 from src.features.app_recognition.service import AppRecognitionService
 from src.shared.composer import ComposerAnswer, ComposerError
 
 FLAT_GUID = UUID("71cf025a-07aa-42c7-8817-9507859c4796")
-OTHER_GUID = UUID("0b0c2f3e-6f0f-4f0c-9d55-5b1c1f0c7a11")
+FLAT = Flat(resident="OIU", entrance="6", floor="3", flat="195")
 ON_THE_ACT = "На листе: «OIU 1», подъезд 6, этаж 3, кв. 195"
 ACT = {
     "is_act": True,
     "object_text": "OIU 1",
-    "resident": "OIU",
+    "object_matches": True,
     "entrance": "6",
     "floor": "3",
     "flat": "195",
@@ -57,8 +57,7 @@ def answer(**overrides: Any) -> ComposerAnswer:
 @pytest.fixture
 def store() -> AsyncMock:
     store = AsyncMock()
-    store.resident_list.return_value = [Resident(1452, "OIU"), Resident(1498, "OIU - 2")]
-    store.flat_find.return_value = FLAT_GUID
+    store.flat_get.return_value = FLAT
     return store
 
 
@@ -85,28 +84,67 @@ async def test_flat_and_remarks(
         "message": None,
         "remarks": ACT["remarks"],
     }
-    store.flat_find.assert_awaited_once_with(1452, "195", "6", "3")
+    store.flat_get.assert_awaited_once_with(FLAT_GUID)
     prompt, images = composer.read_plan.await_args.args
-    assert "OIU; OIU - 2" in prompt
-    assert "{" + "IMAGES}" not in prompt
+    assert "Должен быть объект «OIU»" in prompt
+    assert "195" not in prompt
+    assert "{IMAGES}" not in prompt
+    assert "{OBJECT}" not in prompt
     assert len(images) == 4
 
 
 @pytest.mark.parametrize(
-    ("found", "warning"),
-    [
-        (OTHER_GUID, "Возможно, это другая квартира"),
-        (None, "Не удалось сверить квартиру с листом, проверьте сами"),
-    ],
+    "different",
+    [{"flat": "185"}, {"floor": "8"}, {"entrance": "5"}, {"object_matches": False}],
 )
 async def test_other_flat_is_a_warning_and_remarks_stay(
-    service: AppRecognitionService, store: AsyncMock, found: UUID | None, warning: str
+    service: AppRecognitionService, composer: AsyncMock, different: dict[str, Any]
 ) -> None:
-    store.flat_find.return_value = found
+    composer.read_plan.return_value = answer(**different)
+    act = ACT | different
     assert await recognize(service) == {
-        "message": f"{warning}. {ON_THE_ACT}",
+        "message": (
+            "Возможно, это другая квартира. Выбрана: OIU, подъезд 6, этаж 3, кв. 195. "
+            f"На листе: «OIU 1», подъезд {act['entrance']}, этаж {act['floor']}, кв. {act['flat']}"
+        ),
         "remarks": ACT["remarks"],
     }
+
+
+@pytest.mark.parametrize("unread", ["entrance", "floor", "flat"])
+async def test_unread_number_is_not_guessed(
+    service: AppRecognitionService, composer: AsyncMock, unread: str
+) -> None:
+    composer.read_plan.return_value = answer(**{unread: None})
+    message = (await recognize(service))["message"]
+    assert message.startswith("Не удалось сверить квартиру с листом, проверьте сами. Выбрана: OIU")
+
+
+async def test_unread_object_with_the_right_numbers_is_the_same_flat(
+    service: AppRecognitionService, composer: AsyncMock
+) -> None:
+    composer.read_plan.return_value = answer(object_matches=None)
+    assert (await recognize(service))["message"] is None
+
+
+async def test_unknown_guid(service: AppRecognitionService, store: AsyncMock) -> None:
+    store.flat_get.return_value = None
+    body = await recognize(service)
+    assert body["message"] == (
+        f"Не удалось сверить квартиру с листом, проверьте сами. {ON_THE_ACT}"
+    )
+    assert body["remarks"] == ACT["remarks"]
+
+
+@pytest.mark.parametrize(
+    ("in_database", "same"),
+    [("100(195)", True), ("195(100)", True), ("195 ЧО", True), ("195а(7)", True), ("1950", False)],
+)
+async def test_numbers_of_the_database(
+    service: AppRecognitionService, store: AsyncMock, in_database: str, same: bool
+) -> None:
+    store.flat_get.return_value = Flat("OIU", "6", "3", in_database)
+    assert ((await recognize(service))["message"] is None) is same
 
 
 async def test_without_flat_guid_the_flat_is_not_checked(
@@ -114,17 +152,7 @@ async def test_without_flat_guid_the_flat_is_not_checked(
 ) -> None:
     result = (await service.recognize(None, [sheet()])).model_dump(mode="json")
     assert result == {"message": None, "remarks": ACT["remarks"]}
-    store.resident_list.assert_not_awaited()
-    store.flat_find.assert_not_awaited()
-
-
-@pytest.mark.parametrize("unread", [{"resident": None}, {"resident": "OIU 7"}, {"floor": None}])
-async def test_unread_header_is_not_guessed(
-    service: AppRecognitionService, store: AsyncMock, composer: AsyncMock, unread: dict[str, Any]
-) -> None:
-    composer.read_plan.return_value = answer(**unread)
-    assert (await recognize(service))["message"].startswith("Не удалось сверить")
-    store.flat_find.assert_not_awaited()
+    store.flat_get.assert_not_awaited()
 
 
 async def test_no_remarks(service: AppRecognitionService, composer: AsyncMock) -> None:
@@ -136,15 +164,12 @@ async def test_no_remarks(service: AppRecognitionService, composer: AsyncMock) -
     assert composer.read_plan.await_count == 2
 
 
-async def test_acts_of_different_flats(
-    service: AppRecognitionService, store: AsyncMock, composer: AsyncMock
-) -> None:
+async def test_acts_of_different_flats(service: AppRecognitionService, composer: AsyncMock) -> None:
     composer.read_plan.return_value = answer(different_acts=True)
     assert await recognize(service, sheet(), sheet()) == {
         "message": "На фото акты разных квартир. Отправьте каждый акт отдельно",
         "remarks": [],
     }
-    store.flat_find.assert_not_awaited()
 
 
 async def test_blank_picture_does_not_reach_composer(
